@@ -1,7 +1,10 @@
 // A room's climate pivot against the harness, at 09:10 on Saturday 28
 // November 2026, on a phone: the gauge says what it sets and opens its
-// dialog; the back button sits at the bottom; the day's plan (made as a
-// helper, set by dragging across the bars, linked and not, cleared).
+// dialog; the back button sits at the bottom; the address keeps the room
+// and pivot, so a reload opens there; the day's plan is folded until
+// tapped, made as a helper, set by dragging across the bars (no linking:
+// the "likely" bars behind show the warming before and the cooling after),
+// with the prices as bars on their own scale, the cog's settings.
 // node tools/heatplantest.cjs [dir]
 const { chromium } = require('playwright');
 const assert = require('assert');
@@ -19,6 +22,18 @@ const BASE = process.env.URL || 'http://127.0.0.1:18766/tools/harness/';
   await page.waitForTimeout(1200);
   const ev = (f, a) => page.evaluate(f, a);
   const q = (sel) => ev((s) => { const n = window.card.shadowRoot.querySelector(s); return n && n.textContent.trim(); }, sel);
+  const has = (sel) => ev((s) => !!window.card.shadowRoot.querySelector(s), sel);
+  const click = async (sel) => {
+    await ev((s) => window.card.shadowRoot.querySelector(s).click(), sel);
+    await page.waitForTimeout(300);
+  };
+
+  // The address follows the tabs.
+  await ev(() => [...window.card.shadowRoot.querySelectorAll('.hub button')].find((b) => b.textContent === 'clock').click());
+  await page.waitForTimeout(200);
+  assert.equal(await ev(() => location.hash), '#mosaic=clock');
+  await ev(() => [...window.card.shadowRoot.querySelectorAll('.hub button')].find((b) => b.textContent === 'start').click());
+
   await ev(() => {
     window.moreInfo.length = 0;
     window.card._openApp({ kind: 'room', area: 'hallway' });
@@ -26,6 +41,7 @@ const BASE = process.env.URL || 'http://127.0.0.1:18766/tools/harness/';
   await page.waitForTimeout(500);
   await ev(() => [...window.card.shadowRoot.querySelectorAll('.overlay .pivots button')].find((b) => b.textContent === 'climate').click());
   await page.waitForTimeout(700);
+  assert.equal(await ev(() => location.hash), '#mosaic=start/room/hallway/climate', 'the room and pivot in the address');
 
   // The gauge: what it sets, by name, and a tap opens its dialog.
   assert.equal(await q('.hname'), 'House Heatingclimate.house');
@@ -35,23 +51,38 @@ const BASE = process.env.URL || 'http://127.0.0.1:18766/tools/harness/';
 
   // The back button: at the bottom, clear of the status bar.
   const back = await ev(() => { const r = window.card.shadowRoot.querySelector('.overlay .back').getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), h: innerHeight }; });
-  console.log('back button:', JSON.stringify(back));
   assert.ok(back.bottom > back.h - 70 && back.bottom <= back.h, 'in the bar at the bottom');
 
-  // No helper yet: an admin makes it.
-  assert.match(await q('.hplan'), /input_text\.house_plan/);
-  await ev(() => window.card.shadowRoot.querySelector('[data-planmake]').click());
-  await page.waitForTimeout(600);
+  // Folded, and says it isn't set up; open, an admin makes the helper in a
+  // tap and sees what it follows.
+  assert.equal(await ev(() => window.card.shadowRoot.querySelector('.hptoggle').getAttribute('aria-expanded')), 'false');
+  assert.equal(await q('.hps'), 'not set up');
+  assert.equal(await has('.hbars'), false);
+  await click('.hptoggle');
+  assert.equal(await q('.hpmake'), 'Plans are kept in a helper.make it');
+  const fields = await ev(() => [...window.card.shadowRoot.querySelectorAll('.hpset .field > span')].map((n) => n.textContent));
+  assert.deepEqual(fields, ['heating', 'prices', 'warms by', 'cools, time constant', 'between plans']);
+  await page.screenshot({ path: `${OUT}/heatplan-setup.png` });
+  await click('[data-planmake]');
   const made = await ev(() => window.hass.ws.filter((m) => /input_text\/create|entity_registry\/update/.test(m.type)).map((m) => [m.type, m.max || m.new_entity_id]));
   assert.deepEqual(made, [['input_text/create', 255], ['config/entity_registry/update', 'input_text.house_plan']]);
   await ev(() => window.card._renderApp());
   await page.waitForTimeout(300);
-  const labels = await ev(() => [...window.card.shadowRoot.querySelectorAll('.hlab')].map((n) => n.textContent));
+  assert.equal(await has('.hpset'), false, 'made: the settings fold away behind the cog');
+  assert.equal(await q('.hps'), 'nothing planned');
+  const labels = await ev(() => [...window.card.shadowRoot.querySelectorAll('.hrow:not(.hscale) .hlab')].map((n) => n.textContent));
   assert.equal(labels.length, 24);
   assert.deepEqual([labels[0], labels[1], labels[15]], ['Sat 09', '10', 'Sun 00']);
 
-  // Drag from 09 to 16 a little over halfway along: those hours planned,
-  // and (linked) the hours after ramp back down.
+  // The cog: warms by 3° an hour, saved in the dashboard by setpoint.
+  await click('[data-hpcog]');
+  await ev(() => { const s = window.card.shadowRoot.querySelector('select[data-hpk="warm"]'); s.value = '3'; s.dispatchEvent(new Event('change', { bubbles: true })); });
+  await page.waitForTimeout(500);
+  assert.deepEqual(await ev(() => window.card._config.heat_plans), { 'climate.house': { warm: 3 } });
+  await click('[data-hpcog]');
+
+  // Drag 11:00 to 15:00 a little over halfway: those hours planned, the
+  // others left alone (no linking).
   const rowAt = (i, frac) => ev(([i, frac]) => { const r = window.card.shadowRoot.querySelectorAll('.hbar')[i].getBoundingClientRect(); return [r.left + r.width * frac, r.top + r.height / 2]; }, [i, frac]);
   const drag = async (from, to, frac) => {
     await ev((i) => window.card.shadowRoot.querySelectorAll('.hbar')[i].scrollIntoView({ block: 'center' }), from);
@@ -63,40 +94,43 @@ const BASE = process.env.URL || 'http://127.0.0.1:18766/tools/harness/';
     await page.mouse.up();
     await page.waitForTimeout(400);
   };
-  await drag(0, 7, 0.9);
+  await drag(2, 6, 0.9);
   const sets = () => ev(() => window.hass.calls.filter((c) => c.domain === 'input_text').map((c) => c.data.value));
-  let saved = (await sets()).at(-1);
+  const saved = (await sets()).at(-1);
   console.log('saved:', saved);
-  assert.match(saved, /^2026-11-28T09:00\/60\/(\d+(\.5)?,){8}/);
-  const vals = saved.split('/')[2].split(',');
-  assert.ok(vals.slice(0, 8).every((v) => v === vals[0]), 'the hours the finger crossed all alike');
-  // The hours after ramp down on a shoulder to what it is set to now (21°):
-  // most of the way at first, gone by the sixth.
-  const ramp = vals.slice(8).map(Number);
-  console.log('ramp:', ramp.join(' '));
-  assert.ok(vals[0] - ramp[0] <= 0.5, 'the next hour nearly as warm');
-  assert.ok(ramp.every((x, k) => x > 21 && (k === 0 || x <= ramp[k - 1])), 'down step by step');
-  assert.equal(ramp.length, 5, 'five hours of ramp (the sixth rounds to 21°: no plan)');
-  assert.match(await q(".hplansum"), new RegExp(`^${vals[0]}° 09:00–1[78]:00, `));
-  // Shaded by price where there is one (today), not tomorrow.
-  const shades = await ev(() => [...window.card.shadowRoot.querySelectorAll('.hbar')].map((b) => b.style.getPropertyValue('--shade')));
-  assert.ok(shades[0].startsWith('rgb') && shades[14].startsWith('rgb') && shades[15] === 'transparent');
+  assert.match(saved, /^2026-11-28T09:00\/60\/,,(\d+(\.5)?,){4}\d+(\.5)?$/, 'only 11:00–15:00, nothing either side');
+  const want = Number(saved.split('/')[2].split(',')[2]);
+  assert.match(await q('.hps'), new RegExp(`^${want}° 11:00–16:00$`));
 
-  // Not linked: only the hours crossed; to the left end is no plan.
-  await ev(() => window.card.shadowRoot.querySelector('[data-planlink]').click());
-  await drag(3, 4, 0.03);
-  saved = (await sets()).at(-1);
-  console.log('unlinked:', saved);
-  const v2 = saved.split('/')[2].split(',');
-  assert.deepEqual([v2[2], v2[3], v2[4], v2[5]], [vals[0], '', '', vals[0]]);
+  // Behind the bars, where the room is likely to be: warming before 11:00,
+  // held, then cooling after 16:00 to what it is set to now (21°).
+  const likely = await ev(() => [...window.card.shadowRoot.querySelectorAll('.hrow:not(.hscale) .hbar b')].map((b) => b.textContent));
+  const ghost = await ev(() => [...window.card.shadowRoot.querySelectorAll('.hrow:not(.hscale) .hbar u')].map((u) => parseFloat(u.style.width)));
+  console.log('likely:', likely.slice(0, 12).join(' '));
+  assert.ok(likely[0].startsWith('~') && likely[1].startsWith('~') && !likely[2].startsWith('~'));
+  assert.ok(ghost[2] > ghost[0], 'warming before 11:00');
+  assert.ok(ghost[8] < ghost[7] && ghost[9] === ghost[8] && likely[8] === '~21°', 'cooling after, then kept at 21°');
+
+  // Prices: a bar of their own beside each hour of today, on a scale.
+  const pr = await ev(() => [...window.card.shadowRoot.querySelectorAll('.hrow:not(.hscale) .hpr')].map((p) => !!p.querySelector('s')));
+  assert.equal(pr.length, 24);
+  assert.ok(pr[0] && pr[14] && !pr[15], 'today priced, tomorrow not yet');
+  const ticks = await ev(() => [...window.card.shadowRoot.querySelectorAll('.hpsc span')].map((s) => s.textContent));
+  assert.equal(ticks[0], '0');
+  assert.match(await q('.hkey'), /wanted\s*likely\s*price, kr\/kWh/);
   await page.screenshot({ path: `${OUT}/heatplan-phone.png` });
   await page.screenshot({ path: `${OUT}/heatplan-phone-full.png`, fullPage: true });
 
-  // Cleared: nothing planned.
-  await ev(() => window.card.shadowRoot.querySelector('[data-planclear]').click());
+  // A reload opens the room on its climate pivot again, the plan still open.
+  await page.reload();
+  await page.waitForFunction(() => window.booted);
+  await page.waitForTimeout(1500);
+  assert.match(await q('.overlay .apptitle span'), /^Hallway/);
+  assert.equal(await q('.overlay .pivots button.on'), 'climate');
+  assert.equal(await ev(() => window.card.shadowRoot.querySelector('.hptoggle').getAttribute('aria-expanded')), 'true');
+  await ev(() => window.card.shadowRoot.querySelector('.overlay .back').click());
   await page.waitForTimeout(300);
-  assert.equal((await sets()).at(-1), '');
-  assert.equal(await q('.hplansum').then((t) => t.split('.')[0]), 'Nothing planned: the automation decides');
+  assert.equal(await ev(() => location.hash), '#mosaic=start', 'closed: out of the address');
 
   if (errors.length) console.log('errors:', errors);
   assert.deepEqual(errors, []);

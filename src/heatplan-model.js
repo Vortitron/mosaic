@@ -73,29 +73,79 @@ export function fracOf(value, lo, hi) {
   return AUTO_PART + ((Math.min(hi, Math.max(lo, value)) - lo) / (hi - lo || 1)) * (1 - AUTO_PART);
 }
 
-// Linked, as a graphic equaliser's sliders can be: moving one bar drags its
-// neighbours along a rounded shoulder, most of the way next to it and less
-// with each hour out to `reach` (a cosine curve: 95%, 81%, 61%, 39%, 19%,
-// 5% over six hours), so a change ramps up and down rather than jumping.
-// Bars the finger has crossed are left as set; an unplanned neighbour ramps
-// from `base` (what it is set to now).
-export const LINK_REACH = 6;
-export const linkWeight = (d, reach = LINK_REACH) => (d > reach ? 0 : Math.cos((Math.PI * d) / (2 * (reach + 1))) ** 2);
-export function linkRamp(values, i, v, touched, base, reach = LINK_REACH) {
-  const out = [...values];
-  out[i] = v;
-  if (v === null) return out;
-  for (const dir of [-1, 1]) {
-    for (let d = 1; d <= reach; d++) {
-      const j = i + dir * d;
-      if (j < 0 || j >= out.length) break;
-      if (touched.has(j)) break;
-      const from = values[j] === null ? base : values[j];
-      const next = Math.round((from + (v - from) * linkWeight(d, reach)) * 2) / 2;
-      out[j] = next === base && values[j] === null ? null : next;
+// Where the room is likely to be, hour by hour, if the heating follows the
+// plan: it warms early enough to reach a planned hour (at `rate` degrees an
+// hour), holds what is wanted, and otherwise cools towards the outdoor
+// temperature with time constant `tau` hours. Between plans it keeps `idle`.
+// A rough guide, not a promise, shown behind the bars. `start`: the room's
+// temperature now (null: taken to be where it is meant to be). `outdoor(t)`:
+// the outdoor temperature at a moment. One value per row, at its start (the
+// first row: now).
+export function predict({ rows, now, start, rate = 2, tau = 4, idle, outdoor = () => 5 }) {
+  if (!rows.length) return [];
+  const H = 3600e3;
+  const planned = rows.filter((r) => r.value !== null);
+  const want = (t) => {
+    const r = rows.find((x) => t >= x.start.getTime() && t < x.start.getTime() + H);
+    return r && r.value !== null ? r.value : idle;
+  };
+  // What it must be at t to make every planned hour still to come.
+  const need = (t) => {
+    let v = want(t);
+    for (const r of planned) {
+      const ahead = (r.start.getTime() - t) / H;
+      if (ahead > 0) v = Math.max(v, r.value - rate * ahead);
     }
+    return v;
+  };
+  const step = H / 10;
+  const end = rows[rows.length - 1].start.getTime();
+  let t = now.getTime();
+  let T = Number.isFinite(start) ? start : need(t);
+  const out = [Math.round(T * 10) / 10];
+  for (let i = 1; i < rows.length; i++) {
+    const until = Math.min(end, rows[i].start.getTime());
+    while (t < until) {
+      const dt = Math.min(step, until - t);
+      const n = need(t + dt - 1);
+      const o = outdoor(new Date(t));
+      const cooled = o + (T - o) * Math.exp(-dt / H / Math.max(0.1, tau));
+      T = cooled >= n ? cooled : Math.min(n, Math.max(cooled, T + (rate * dt) / H));
+      t += dt;
+    }
+    out.push(Math.round(T * 10) / 10);
   }
   return out;
+}
+
+// A number from the settings: as written, or read from an entity (a model
+// that learns, such as GamlaBio's input_number.bio_heat_rate); else `dflt`.
+export function readNum(states, v, dflt) {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string' && states && states[v]) {
+    const n = Number(states[v].state);
+    if (Number.isFinite(n)) return n;
+  }
+  if (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) return Number(v);
+  return dflt;
+}
+
+// A scale for the hours' prices, from nothing (or the lowest, if below
+// nothing) to a round number above the dearest: { lo, hi, ticks }.
+export function priceScale(prices) {
+  const ps = prices.filter((p) => p !== null && Number.isFinite(p));
+  if (!ps.length) return null;
+  const top = Math.max(...ps);
+  const bottom = Math.min(0, ...ps);
+  const nice = (x) => {
+    if (x <= 0) return 0;
+    const e = 10 ** Math.floor(Math.log10(x));
+    return [1, 2, 2.5, 5, 10].map((m) => m * e).find((n) => n >= x - 1e-9);
+  };
+  const hi = nice(top) || 1;
+  const lo = bottom < 0 ? -nice(-bottom) : 0;
+  const ticks = lo < 0 ? [lo, 0, hi] : [0, hi / 2, hi];
+  return { lo, hi, ticks };
 }
 
 // The range the bars cover: the setpoint's own, but a room's no warmer than

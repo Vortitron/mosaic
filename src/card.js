@@ -49,9 +49,10 @@ import { calendarMethods } from './calendar.js';
 import { refreshCams, shapeOf } from './cams.js';
 import { energyMethods } from './energy.js';
 import { clockMethods } from './clock.js';
+import { uiFromHash, uiToHash } from './url.js';
 import { heatPlanMethods } from './heatplan.js';
 
-const VERSION = '0.7.1-beta.22';
+const VERSION = '0.7.1-beta.23';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const ON = ['on', 'open', 'opening', 'unlocked', 'playing', 'home', 'heat', 'cool', 'heat_cool', 'auto', 'cleaning'];
@@ -108,6 +109,17 @@ function rangeStyle(st) {
 function ownEntry(state, depth = 0) {
   if (!state || typeof state !== 'object' || depth > 4) return false;
   return !!state.mosaicOpen || ownEntry(state.oldState, depth + 1);
+}
+
+// The card being previewed in Home Assistant's card editor: not the page.
+function inEditor(el) {
+  let n = el;
+  for (let i = 0; i < 12 && n; i++) {
+    if (n.closest && n.closest('hui-card-preview, hui-dialog-edit-card, hui-card-element-editor')) return true;
+    const root = n.getRootNode && n.getRootNode();
+    n = root && root.host;
+  }
+  return false;
 }
 
 // Config keys that change what is shown, not how: filled in where it is.
@@ -282,6 +294,7 @@ class MosaicStart extends HTMLElement {
     this._onPop = () => {
       if (this._histSkip) {
         this._histSkip = false;
+        this._syncUrl();
         return;
       }
       if (!this._histPushed) return;
@@ -371,15 +384,36 @@ class MosaicStart extends HTMLElement {
 
   _restoreUi(state) {
     if (!state) return;
-    if (state.tab && state.tab !== 'start') this._goTab(state.tab);
+    // A tab that comes once its data has loaded (energy, say) is waited for.
+    if (state.tab && state.tab !== 'start') {
+      if (this._tabs().includes(state.tab)) this._goTab(state.tab);
+      else this._wantTab = state.tab;
+    }
     if (state.app) this._openApp({ ...state.app, under: null });
+  }
+
+  // The address follows the viewer (see uiToHash), replaced rather than
+  // added to, so the back button is not filled with tabs. Done just after,
+  // once the back button's own entry (see _watchLayer) is in place.
+  _syncUrl() {
+    clearTimeout(this._urlSoon);
+    this._urlSoon = setTimeout(() => {
+      if (!this.isConnected || inEditor(this)) return;
+      const hash = uiToHash(this._uiState());
+      if (location.hash === hash) return;
+      try {
+        history.replaceState(history.state, '', `${location.pathname}${location.search}${hash}`);
+      } catch (e) {
+        /* a sandboxed frame: not kept */
+      }
+    }, 0);
   }
 
   _render() {
     if (!this._hass || !this._config) return;
     // A rebuild (a new accent, say) keeps the viewer where they were; so does
     // a new card Home Assistant makes after a save (see _saveConfig).
-    const keep = this.shadowRoot.querySelector('.root') ? this._uiState() : takeResume();
+    const keep = this.shadowRoot.querySelector('.root') ? this._uiState() : takeResume() || uiFromHash(location.hash);
     this._edit = null;
     this.classList.toggle('light', !this._dark());
     this.classList.toggle('flat', this._config.tile_style === 'flat');
@@ -419,7 +453,10 @@ class MosaicStart extends HTMLElement {
     this._wireTiles(root.querySelector('.groups'));
     root.querySelector('.hub').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-tab]');
-      if (b) this._goTab(b.dataset.tab);
+      if (b) {
+        this._wantTab = null;
+        this._goTab(b.dataset.tab);
+      }
     });
     root.querySelector('.tabpane.house').addEventListener('click', (e) => {
       const pe = e.target.closest && e.target.closest('[data-planedit]');
@@ -501,6 +538,11 @@ class MosaicStart extends HTMLElement {
     const hub = this.shadowRoot.querySelector('.hub');
     if (!hub) return;
     const tabs = this._tabs();
+    if (this._wantTab && tabs.includes(this._wantTab)) {
+      const want = this._wantTab;
+      this._wantTab = null;
+      this._goTab(want);
+    }
     if (!tabs.includes(this._tab)) this._goTab('start');
     const html = tabs.length > 1 ? tabs.map((t) => `<button role="tab" data-tab="${t}" aria-selected="${t === this._tab}" class="${t === this._tab ? 'on' : ''}">${t}</button>`).join('') : '';
     if (hub.dataset.html !== html) {
@@ -551,6 +593,7 @@ class MosaicStart extends HTMLElement {
       if (!root.querySelector('.tabpane.settings .app.settings')) this._buildSettings(pivot || 'attention');
       else if (pivot || again) this._showSettingsPivot(pivot || 'attention');
     }
+    this._syncUrl();
   }
 
   // The tiles themselves. Called on render, when the automatic layout
@@ -1481,6 +1524,8 @@ class MosaicStart extends HTMLElement {
 
   _close() {
     if (this._voice) this._voice.cancel();
+    // A heating plan held the forecast; the clock holds its own.
+    if (this._tab !== 'clock' && this._clockForecast) this._clockForecast(false);
     const prev = this._overlay && this._overlay.under;
     this._overlay = null;
     this._layer().innerHTML = '';
@@ -1492,6 +1537,7 @@ class MosaicStart extends HTMLElement {
       else if (prev.kind === 'integration') this._openIntegration(prev.domain, prev.under || null);
       else if (prev.kind === 'rooms') this._openRooms(null, prev.under || null);
     }
+    this._syncUrl();
   }
 
   _ask({ title, text, yes, then, noCancel }) {
@@ -1563,7 +1609,9 @@ class MosaicStart extends HTMLElement {
       const i = Math.round(pages.scrollLeft / Math.max(1, pages.children[0].clientWidth));
       heads.forEach((b, j) => b.classList.toggle('on', j === i));
       if (heads[i]) heads[i].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const was = this._appPivot;
       this._appPivot = pivots[i] ? pivots[i][0] : null;
+      if (was !== this._appPivot) this._syncUrl();
     });
     // Start on the pivot asked for (the one the last room was on, say), if
     // this room has it.
@@ -1588,6 +1636,7 @@ class MosaicStart extends HTMLElement {
     });
     this._renderApp();
     this._paintArt();
+    this._syncUrl();
   }
 
   _renderApp() {
@@ -1608,7 +1657,7 @@ class MosaicStart extends HTMLElement {
         const ids = (pivots.find(([p]) => p === page.dataset.pivot) || [null, []])[1];
         // Never redraw under a finger setting the plan.
         if (this._hpDrag && page.contains(this._hpDrag.el)) continue;
-        html = (page.dataset.pivot === 'climate' && heat ? this._heatHtml(heat, parts.title, 'data-heatstep="up"', 'data-heatstep="down"', 'pheat') + this._hpHtml(heat) : '')
+        html = (page.dataset.pivot === 'climate' && heat ? this._heatHtml(heat, parts.title, 'data-heatstep="up"', 'data-heatstep="down"', 'pheat') + this._hpHtml(heat, o.kind === 'room' ? o.area : '') : '')
           + ids.map((id) => this._roomRow(id, parts.within)).join('');
       }
       if (page.dataset.html === html) continue;

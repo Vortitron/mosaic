@@ -106,7 +106,7 @@ export const clockMethods = {
     const hass = this._hass;
     const c = this._config.clock || {};
     const fromEnergy = energySources(this._energyPrefs || null).grid.map((g) => g.price).find((id) => id && hass.states[id]);
-    return priceSeries(hass, c.price_entity || fromEnergy || null);
+    return priceSeries(hass, c.price_entity || this._config.price_entity || fromEnergy || null);
   },
 
   // A weather entity with an hourly forecast.
@@ -137,6 +137,8 @@ export const clockMethods = {
       fc.list = (m && m.forecast) || [];
       fc.n += 1;
       if (this._tab === 'clock') this._clockTick();
+      // A room's heating plan reckons with it too.
+      if (this._overlay && this._renderApp) this._renderApp();
     }, { type: 'weather/subscribe_forecast', entity_id: id, forecast_type: 'hourly' }).catch(() => null);
     this._clkFc = fc;
     return fc;

@@ -72,7 +72,8 @@ const OUT = process.argv[2] || '/tmp';
   await page.goBack();
   await page.waitForTimeout(400);
   assert.equal(await ev(() => !!window.card.shadowRoot.querySelector('.layer .overlay')), false, 'back closed the room');
-  assert.equal(page.url(), url, 'still on the dashboard');
+  assert.equal(page.url().split('#')[0], url.split('#')[0], 'still on the dashboard');
+  assert.equal(new URL(page.url()).hash, '#mosaic=house', 'the address back on the house tab');
   assert.equal(await ev(() => window.card._tab), 'house');
   assert.ok((await zoom()).s > 3, 'the zoom is kept');
   // The round back button leaves no stray history entry behind.

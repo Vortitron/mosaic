@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  fracOf, hourPrices, linkRamp, linkWeight, parsePlan, planAt, planEntityFor, planRange, planRows, planSummary, planText, valueAt,
+  fracOf, hourPrices, parsePlan, predict, priceScale, readNum, planAt, planEntityFor, planRange, planRows, planSummary, planText, valueAt,
 } from '../src/heatplan-model.js';
 
 const d = (y, m, day, h = 0, min = 0) => new Date(y, m - 1, day, h, min);
@@ -48,17 +48,42 @@ test('a finger along a bar: the first part is no plan', () => {
   assert.deepEqual(planRange(40, 75, '°C'), [40, 75], 'a hot water tank its own');
 });
 
-test('linked: neighbours follow on a rounded shoulder, most of the way at first', () => {
-  assert.deepEqual([1, 2, 3, 4, 5, 6, 7].map((d) => Math.round(linkWeight(d) * 100)), [95, 81, 61, 39, 19, 5, 0]);
-  const vals = Array(13).fill(16);
-  assert.deepEqual(linkRamp(vals, 6, 22, new Set([6]), 16), [16.5, 17, 18.5, 19.5, 21, 21.5, 22, 21.5, 21, 19.5, 18.5, 17, 16.5]);
-  // Bars the finger crossed keep what it set.
-  assert.deepEqual(linkRamp([16, 22, 16, 16], 2, 22, new Set([1, 2]), 16), [16, 22, 22, 21.5]);
-  // Unplanned neighbours ramp from what it is set to now (in half degrees);
-  // ones that come out at that stay unplanned.
-  assert.deepEqual(linkRamp(Array(9).fill(null), 0, 23, new Set([0]), 17), [23, 22.5, 22, 20.5, 19.5, 18, 17.5, null, null]);
-  assert.deepEqual(linkRamp([null, null, null, null, null], 2, 17, new Set([2]), 17), [null, null, 17, null, null]);
-  assert.deepEqual(linkRamp([16, 16, 16], 1, 22, new Set([1]), 16, 1), [19, 22, 19], 'a narrower reach: halfway');
+test('where the room is likely to be: warmed in time, then cooling', () => {
+  // 20° wanted 14:00–16:00, the room at 13° now (10:00), 2°/h, τ 4 h, 0° out,
+  // and 13° kept between plans.
+  const now = d(2026, 11, 28, 10);
+  const plan = { start: now, mins: 60, values: [null, null, null, null, 20, 20] };
+  const rows = planRows(plan, now, 10);
+  const g = predict({ rows, now, start: 13, rate: 2, tau: 4, idle: 13, outdoor: () => 0 });
+  assert.equal(g.length, 10);
+  assert.equal(g[0], 13, 'now: as it reads');
+  // Seven degrees at two an hour: it starts at half past ten.
+  assert.ok(g[1] > 13.5 && g[1] <= 14, 'half an hour in by 11:00');
+  assert.equal(g[4], 20, 'warm by 14:00');
+  assert.ok(g[2] > g[1] && g[3] > g[2], 'warming on');
+  assert.equal(g[6], 20, 'held to 16:00');
+  assert.ok(g[7] < 20 && g[7] > 13, 'then cools');
+  assert.equal(g[8], 13, 'and is kept at 13° again');
+  // Too far to go in the time: it gets as warm as it can.
+  const late = predict({ rows: planRows({ start: now, mins: 60, values: [null, 22] }, now, 3), now, start: 13, rate: 2, tau: 4, idle: 13 });
+  assert.equal(late[1], 15, 'two degrees in the hour: short of 22');
+  // No reading: taken to be where it should be.
+  assert.equal(predict({ rows, now, start: null, rate: 2, tau: 4, idle: 13 })[0], 13);
+});
+
+test('a setting as a number or from an entity', () => {
+  const states = { 'input_number.bio_heat_rate': { state: '2.919' }, 'sensor.gone': { state: 'unavailable' } };
+  assert.equal(readNum(states, 'input_number.bio_heat_rate', 2), 2.919);
+  assert.equal(readNum(states, 3, 2), 3);
+  assert.equal(readNum(states, '1.5', 2), 1.5);
+  assert.equal(readNum(states, 'sensor.gone', 2), 2);
+  assert.equal(readNum(states, undefined, 2), 2);
+});
+
+test('a round scale for the prices', () => {
+  assert.deepEqual(priceScale([0.4, 1.73, 0.9]), { lo: 0, hi: 2, ticks: [0, 1, 2] });
+  assert.deepEqual(priceScale([-0.12, 0.3]), { lo: -0.2, hi: 0.5, ticks: [-0.2, 0, 0.5] });
+  assert.equal(priceScale([null, null]), null);
 });
 
 test('the price in each hour, from quarter-hours or hours', () => {

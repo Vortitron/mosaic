@@ -359,24 +359,45 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 /* The day's plan: a bar per hour, as long as the warmth wanted then, over
    the hour's price. The labels scroll the page; the bars take the finger. */
 .hplan { max-width: 560px; margin: 4px 0 18px; }
-.hplanhead { display: flex; align-items: center; gap: 6px; margin: 8px 0 6px; }
-.hplanhead > span:first-child { font-size: 22px; font-weight: 300; }
-.hplanhead .housefill { flex: 1 1 auto; }
-.hplan code { font-size: 12px; }
-.hscale { display: grid; grid-template-columns: 44px var(--auto, 14%) 1fr auto; font-size: 11px; color: var(--fg2); margin-bottom: 2px; }
-.hscale span:first-child { grid-column: 2; }
-.hscale span:last-child { text-align: right; }
-.hbars { display: flex; flex-direction: column; gap: 2px; user-select: none; -webkit-user-select: none; }
-.hrow { display: flex; align-items: stretch; height: 28px; }
-.hlab { flex: 0 0 44px; font-size: 12px; color: var(--fg2); display: flex; align-items: center; touch-action: pan-y; white-space: nowrap; }
+.hphead { display: flex; align-items: center; gap: 8px; margin: 10px 0 6px; }
+.hptoggle { flex: 1 1 auto; display: grid; grid-template-columns: 1fr auto; align-items: center; text-align: left; min-height: 48px; padding: 0; }
+.hpt { font-size: 22px; font-weight: 300; color: var(--fg); }
+.hps { grid-row: 2; font-size: 15px; color: var(--fg2); }
+.hpchev { grid-row: 1 / span 2; grid-column: 2; width: 28px; height: 28px; fill: var(--fg2); transition: transform 150ms; }
+.hpchev.up { transform: rotate(180deg); }
+.hpcog { flex: 0 0 auto; width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid transparent; }
+.hpcog svg { width: 24px; height: 24px; fill: var(--fg2); }
+.hpcog.on { border-color: var(--line); }
+.hpcog.on svg { fill: var(--accent); }
+.hpmake { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 4px 0 10px; font-size: 17px; }
+.hpmake .pbtn { margin-bottom: 0; }
+.hpset { margin: 0 0 12px; padding: 2px 12px; border-left: 3px solid var(--accent); }
+.hpset .field { margin: 8px 0 10px; }
+.hbars { --pw: 0px; display: flex; flex-direction: column; gap: 2px; user-select: none; -webkit-user-select: none; }
+.hbars.priced { --pw: 72px; }
+.hrow { display: grid; grid-template-columns: 44px 1fr var(--pw); column-gap: 8px; height: 28px; }
+.hlab { font-size: 13px; color: var(--fg2); display: flex; align-items: center; touch-action: pan-y; white-space: nowrap; }
 .hrow.now .hlab { color: var(--fg); font-weight: 600; }
-.hbar { position: relative; flex: 1 1 auto; touch-action: none; cursor: ew-resize; background: color-mix(in srgb, var(--shade, transparent) 30%, transparent); }
-.hbar::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: var(--auto, 14%); border-right: 1px dashed var(--line); }
-.hbar i { position: absolute; left: 0; top: 8px; bottom: 8px; background: var(--accent); transition: width 80ms linear; }
+.hbar { position: relative; touch-action: none; cursor: ew-resize; background: color-mix(in srgb, var(--fg) 4%, transparent); }
+.hbar::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 14%; border-right: 1px dashed var(--line); }
+.hbar u { position: absolute; left: 0; top: 3px; bottom: 3px; background: color-mix(in srgb, var(--accent) 32%, transparent); transition: width 80ms linear; }
+.hbar i { position: absolute; left: 0; top: 9px; bottom: 9px; background: var(--accent); transition: width 80ms linear; }
 .hrow.auto .hbar i { background: transparent; }
-.hbar b { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); font-size: 12px; font-weight: 500; color: var(--fg); }
+.hbar b { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); font-size: 13px; font-weight: 500; color: var(--fg); }
 .hrow.auto .hbar b { color: var(--fg2); font-weight: 400; }
-.hplansum small { color: var(--fg2); }
+.hpr { position: relative; touch-action: pan-y; }
+.hpr s { position: absolute; top: 7px; bottom: 7px; text-decoration: none; }
+.hrow.hscale { height: 22px; margin-top: 2px; }
+.hsc { position: relative; border-top: 1px solid var(--line); font-size: 12px; color: var(--fg2); }
+.hsc span { position: absolute; top: 3px; transform: translateX(-50%); white-space: nowrap; }
+.hsc span:first-child, .hsc span.from { transform: none; padding-left: 3px; }
+.hsc span:last-child { transform: translateX(-100%); }
+.hkey { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0 0 52px; font-size: 13px; color: var(--fg2); }
+.hkey span { display: inline-flex; align-items: center; gap: 6px; }
+.hkey i { display: inline-block; width: 18px; height: 10px; }
+.hkey .kw { background: var(--accent); height: 6px; }
+.hkey .kl { background: color-mix(in srgb, var(--accent) 32%, transparent); height: 14px; }
+.hkey .kp { background: linear-gradient(90deg, #1fa37a, #8b9099, #e07b12); }
 .bheat.pheat { gap: 18px; }
 .bheat.pheat .bgauge { flex: 0 0 230px; }
 .bheat.pheat .gauge { max-height: 200px; }
