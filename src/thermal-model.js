@@ -10,9 +10,10 @@
 // outdoor temperature: a hall inside a house settles well above it, and
 // higher on a mild day), k how fast it closes the gap (1/k is its time
 // constant), r how fast the heating warms it at full power and H the share of
-// the hour it heated (0 to 1). Fitted by least squares on dT/dt = c0 + c1 T +
-// c2 outdoor + c3 H. With no heating power to go by, the passive part is
-// fitted on the hours it fell or held, and r from the hours it rose.
+// the hour it heated (0 to 1). A heating that holds the room answers it hour
+// by hour, so a straight fit of all the hours is fooled; instead k and R come
+// from the hours it clearly fell, r from those it clearly rose, and how R
+// follows the outdoors from the hours it was held (see fitRoom).
 
 const MIN_HOURS = 24;
 
@@ -79,47 +80,82 @@ export function fitRoom({ temp, out = null, heat = null }) {
     // A door left open, a sensor hit by the sun: not the room.
     if (Math.abs(dT) > 4) continue;
     const H = P && pmax > 0 ? clamp((P.get(h) ?? 0) / pmax, 0, 1) : null;
-    steps.push({ T: (t0 + t1) / 2, o, dT, H });
+    steps.push({ T: (t0 + t1) / 2, end: t1, o, dT, H });
   }
   const temps = [...T.values()];
-  const floor = temps.length ? Math.round(quantile(temps, 0.03) * 2) / 2 : null;
+  const floor = temps.length ? Math.round(quantile(temps, 0.1) * 2) / 2 : null;
   if (steps.length < MIN_HOURS) return { ok: false, hours: steps.length, floor };
-  let k;
-  let a;
-  let b;
-  let r;
-  const withPower = P && pmax > 0 && steps.some((s) => s.H > 0.2);
-  if (withPower) {
-    const c = leastSquares(steps.map((s) => (noOut ? [1, s.T, s.H] : [1, s.T, s.o, s.H])), steps.map((s) => s.dT));
-    if (!c) return { ok: false, hours: steps.length, floor };
-    k = -c[1];
-    a = c[0] / k;
-    b = noOut ? 0 : c[2] / k;
-    r = c[noOut ? 2 : 3];
-  } else {
-    // Passive hours: those it fell or barely moved.
-    const passive = steps.filter((s) => s.dT <= 0.1);
-    if (passive.length < MIN_HOURS / 2) return { ok: false, hours: steps.length, floor };
-    const c = leastSquares(passive.map((s) => (noOut ? [1, s.T] : [1, s.T, s.o])), passive.map((s) => s.dT));
-    if (!c) return { ok: false, hours: steps.length, floor };
-    k = -c[1];
-    a = c[0] / k;
-    b = noOut ? 0 : c[2] / k;
-    r = null;
+  // A heating that holds the room (a thermostat, a frost guard) answers it
+  // hour by hour, so the hours it holds say nothing about how the room loses
+  // heat: the losses are learnt from chosen hours, tried in turn until one
+  // choice gives a room that loses heat.
+  const Hs = steps.map((s) => s.H).filter((h) => h !== null);
+  const usual = Hs.length ? quantile(Hs, 0.5) : null;
+  const offAt = Hs.length ? quantile(Hs, 0.05) + 0.05 : null;
+  // A fall that ends near the lowest the room is kept at was most likely
+  // cut short by the heating coming on (a frost guard), which shows as long
+  // flat stretches at the bottom: left out.
+  const guarded = floor !== null && steps.filter((s) => Math.abs(s.dT) < 0.07 && s.end <= floor + 1).length >= steps.length * 0.3;
+  const free = (s) => s.dT <= -0.1 && !(guarded && s.end <= floor + 0.3);
+  const choices = [
+    // The heating at its lowest, however the room moved (choosing hours by
+    // how the room moved bends the answer, so this is first).
+    offAt === null ? [] : steps.filter((s) => s.H !== null && s.H <= offAt),
+    // The hours it fell, with the heating no more than usual.
+    steps.filter((s) => free(s) && (usual === null || s.H === null || s.H <= usual + 0.05)),
+    // The hours it fell.
+    steps.filter(free),
+  ];
+  const lossFrom = (falling) => {
+    if (falling.length < 8 || !falling.some((s) => s.dT <= -0.1)) return null;
+    // The falls tend to come at the same time of day (after an evening's
+    // warmth), so the outdoors may barely differ between them: then only a
+    // resting temperature is fitted, and how it follows the outdoors comes
+    // from the held hours below (or not at all).
+    const mean = falling.reduce((u, x) => u + x.o, 0) / falling.length;
+    const spread = Math.sqrt(falling.reduce((t, s) => t + (s.o - mean) ** 2, 0) / falling.length);
+    const withOut = !noOut && spread >= 1.5;
+    const c = leastSquares(falling.map((s) => (withOut ? [1, s.T, s.o] : [1, s.T])), falling.map((s) => s.dT));
+    if (!c || !(-c[1] > 0.01)) return null;
+    const kk = clamp(-c[1], 0.02, 1.5);
+    let bb = withOut ? c[2] / kk : 0;
+    let aa = c[0] / kk;
+    if (!Number.isFinite(bb) || bb < 0 || bb > 1) {
+      bb = clamp(Number.isFinite(bb) ? bb : 0, 0, 1);
+      aa = median(falling.map((s) => s.T + s.dT / kk - bb * s.o));
+    }
+    return { k: kk, a: aa, b: bb, withOut };
+  };
+  const loss = choices.reduce((got, set) => got || lossFrom(set), null);
+  if (!loss) return { ok: false, hours: steps.length, floor };
+  const { k, withOut } = loss;
+  let { a, b } = loss;
+  // Warming as it does when the heating is on: the rises (with the heating
+  // above its usual, if its power is known), with what the room was losing
+  // meanwhile put back.
+  // With the power known, from the hours it was well on, scaled to full;
+  // without, from the clear rises.
+  let rises = [];
+  if (usual !== null) {
+    const on = quantile(Hs, 0.9);
+    rises = steps.filter((s) => s.H !== null && s.H >= Math.max(0.3, on - 0.1) && s.dT > 0).map((s) => (s.dT + k * (s.T - (a + b * s.o))) / s.H);
   }
-  if (!(k > 0)) return { ok: false, hours: steps.length, floor };
-  k = clamp(k, 0.02, 1.5);
-  // How much the resting temperature follows the outdoors: between not at
-  // all (an inner room) and fully (a shed).
-  if (!Number.isFinite(b) || b < 0 || b > 1) {
-    b = clamp(Number.isFinite(b) ? b : 0.5, 0, 1);
-    a = median(steps.filter((s) => s.dT <= 0.1).map((s) => s.T + s.dT / k - b * s.o)) ?? a;
-  }
-  if (r === null || !(r > 0)) {
-    // Warming as it does when the heating is on: the rises, with what the
-    // room was losing meanwhile put back.
-    const rises = steps.filter((s) => s.dT >= 0.3).map((s) => s.dT + k * (s.T - (a + b * s.o)));
-    r = rises.length >= 3 ? quantile(rises, 0.75) : null;
+  if (rises.length < 3) rises = steps.filter((s) => s.dT >= 0.3).map((s) => s.dT + k * (s.T - (a + b * s.o)));
+  const r = rises.length >= 3 ? (usual !== null && rises.length >= 3 ? median(rises) : quantile(rises, 0.75)) : null;
+  // Held (barely moving, the heating on): the heating then makes up what is
+  // lost, r H = k (T - a - b outdoor), so the colder it is out, the more it
+  // takes. That gives how the resting temperature follows the outdoors.
+  if (!withOut && !noOut && r && usual !== null) {
+    const held = steps.filter((s) => Math.abs(s.dT) < 0.1 && s.H !== null && s.H > 0.02);
+    const hs = Math.sqrt(held.reduce((t, s) => t + (s.o - held.reduce((u, x) => u + x.o, 0) / held.length) ** 2, 0) / Math.max(1, held.length));
+    if (held.length >= MIN_HOURS && hs >= 1) {
+      const h = leastSquares(held.map((s) => [1, s.T, s.o]), held.map((s) => s.H));
+      const bh = h ? (-h[2] * r) / k : NaN;
+      if (Number.isFinite(bh) && bh >= 0 && bh <= 1) {
+        b = bh;
+        a = median(held.map((s) => s.T - (r / k) * s.H - b * s.o));
+      }
+    }
   }
   return {
     ok: true,

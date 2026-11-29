@@ -167,15 +167,18 @@ export const heatPlanMethods = {
     // Between plans: held at a temperature the cog sets; else, learnt, left
     // to the automation, which is taken to let it drift but no lower than
     // it has kept it lately; else held at what it is set to now.
-    const idle = conf.idle !== undefined ? readNum(hass.states, conf.idle, null) : learnt ? null : Number.isFinite(setNow) ? setNow : lo;
+    // Too little history to learn from, but enough to know the lowest it is
+    // kept at: it is taken to sit there.
+    const known = fit && Number.isFinite(fit.floor) ? fit.floor : null;
+    const idle = conf.idle !== undefined ? readNum(hass.states, conf.idle, null) : learnt || known !== null ? null : Number.isFinite(setNow) ? setNow : lo;
     const params = {
       now,
       start: Number.isFinite(roomNow) ? roomNow : null,
       rate: readNum(hass.states, conf.warm, learnt && learnt.rate ? learnt.rate : WARM),
       tau: readNum(hass.states, conf.cool, learnt ? learnt.tau : COOL),
       idle,
-      floor: learnt ? learnt.floor : null,
-      rest: learnt ? (t) => learnt.a + learnt.b * outdoor(t) : outdoor,
+      floor: known,
+      rest: learnt ? (t) => learnt.a + learnt.b * outdoor(t) : known !== null ? () => known : outdoor,
     };
     const series = this._hpPrice(setpoint);
     const prices = hourPrices(rows, series ? series.slots : []);
@@ -184,9 +187,9 @@ export const heatPlanMethods = {
 
   // The room's thermometer, an outdoor one, and the heating's power, as
   // Home Assistant keeps hourly means of them (state_class measurement).
-  _hpSources(el) {
+  _hpSources(el, chosen = true) {
     const hass = this._hass;
-    const conf = this._hpConf(el.dataset.setpoint);
+    const conf = chosen ? this._hpConf(el.dataset.setpoint) : {};
     const st = (id) => hass.states[id];
     const measured = (id) => !!st(id) && st(id).attributes.state_class === 'measurement';
     const dc = (id, c) => !!st(id) && st(id).attributes.device_class === c;
@@ -367,8 +370,15 @@ export const heatPlanMethods = {
     const [lo, hi] = planRange(Number(isNum(setpoint) ? sp.attributes.min : sp.attributes.min_temp), Number(isNum(setpoint) ? sp.attributes.max : sp.attributes.max_temp));
     const nums = [];
     for (let v = Math.ceil(lo); v <= hi; v++) nums.push(v);
-    const idleAuto = fit ? `unheated, kept above ${fmt(fit.floor)}` : `held at its setting (${fmt(Number(isNum(setpoint) ? sp.state : sp.attributes.temperature))})`;
+    const idleAuto = f && Number.isFinite(f.floor) ? `unheated, kept above ${fmt(f.floor)}` : `held at its setting (${fmt(Number(isNum(setpoint) ? sp.state : sp.attributes.temperature))})`;
     html += `<label class="field"><span>between plans</span><select data-hpk="idle">${opt('', idleAuto, conf.idle)}${nums.map((v) => opt(v, `held at ${fmt(v)}`, conf.idle)).join('')}</select></label>`;
+    // What it learns from: the room's thermometer and an outdoor one.
+    const auto = this._hpSources(el, false);
+    const measuredTemps = all.filter((id) => id.startsWith('sensor.') && hass.states[id].attributes.device_class === 'temperature' && hass.states[id].attributes.state_class === 'measurement');
+    const inRoom = new Set(area ? entitiesByArea(hass).get(area) || [] : []);
+    const order = (ids) => ids.sort((x, y) => (inRoom.has(y) - inRoom.has(x)) || name(x).localeCompare(name(y)));
+    html += `<label class="field"><span>learns from</span><select data-hpk="room_sensor">${opt('', auto.temp ? `automatic: ${name(auto.temp)}` : 'automatic: none found', conf.room_sensor)}${order(measuredTemps.filter((id) => !OUTDOOR.test(`${id} ${name(id)}`))).map((id) => opt(id, `${name(id)} (${hass.states[id].state}°)`, conf.room_sensor)).join('')}</select></label>`;
+    html += `<label class="field"><span>outdoors</span><select data-hpk="outdoor">${opt('', auto.out ? `automatic: ${name(auto.out)}` : 'automatic: none found', conf.outdoor)}${order(measuredTemps.filter((id) => OUTDOOR.test(`${id} ${name(id)}`))).map((id) => opt(id, `${name(id)} (${hass.states[id].state}°)`, conf.outdoor)).join('')}</select></label>`;
     // Where the learning comes from, by entity id, and what it found.
     const said = fit
       ? `Settles at ${fmt(fit.a)} when it is 0° outside${fit.b ? `, ${fmt(fit.a + fit.b * 10)} at 10°` : ''}. From ${fit.hours} hours of`

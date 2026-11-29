@@ -41,6 +41,44 @@ test('learnt from the temperatures alone', () => {
   assert.ok(Math.abs(restAt(f, 0) - 12) < 1.5, `rest at 0° ${restAt(f, 0)}`);
 });
 
+// A hall held by a frost guard at 13° (its heating answering it every
+// hour), warmed to 20° for three hours each evening, settling at 11 + 0.2 ×
+// outdoor with k 0.3/h, 3°/h at full power: the held hours must not count.
+function guarded() {
+  const t0 = Date.UTC(2026, 10, 18);
+  const temp = []; const out = []; const heat = [];
+  let T = 13;
+  for (let h = 0; h < 240; h++) {
+    const hod = h % 24;
+    const o = -2 - 3 * Math.cos(((hod - 3) / 24) * 2 * Math.PI);
+    const target = hod >= 18 && hod < 21 ? 20 : 13;
+    const start = t0 + h * 3600e3;
+    temp.push({ start, mean: T });
+    out.push({ start, mean: o });
+    let used = 0;
+    for (let s = 0; s < 10; s++) {
+      // Full on below the target, just enough to hold it there, off above.
+      const H = T < target ? 1 : T < target + 0.1 ? Math.min(1, Math.max(0, (0.3 * (T - (11 + 0.2 * o))) / 3)) : 0;
+      used += H / 10;
+      T += (-0.3 * (T - (11 + 0.2 * o)) + 3 * H) / 10;
+    }
+    heat.push({ start, mean: 300 + used * 2500 });
+  }
+  return { temp, out, heat };
+}
+
+test('learnt from a room a frost guard holds, not fooled by the held hours', () => {
+  for (const withPower of [true, false]) {
+    const g = guarded();
+    const f = fitRoom({ temp: g.temp, out: g.out, heat: withPower ? g.heat : null });
+    assert.equal(f.ok, true, `ok (power ${withPower})`);
+    assert.ok(Math.abs(f.k - 0.3) < 0.08, `k ${f.k} (power ${withPower})`);
+    assert.ok(Math.abs(restAt(f, -2) - 10.6) < 1.5, `rest ${restAt(f, -2)} (power ${withPower})`);
+    assert.ok(f.rate > 2 && f.rate < 4, `rate ${f.rate} (power ${withPower})`);
+    assert.equal(f.floor, 13, 'the frost guard');
+  }
+});
+
 test('too little to go on', () => {
   const h = hall();
   const f = fitRoom({ temp: h.temp.slice(0, 10), out: h.out.slice(0, 10) });

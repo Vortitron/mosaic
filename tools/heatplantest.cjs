@@ -61,7 +61,7 @@ const BASE = process.env.URL || 'http://127.0.0.1:18766/tools/harness/';
   await click('.hptoggle');
   assert.equal(await q('.hpmake'), 'Plans are kept in a helper.make it');
   const fields = await ev(() => [...window.card.shadowRoot.querySelectorAll('.hpset .field > span')].map((n) => n.textContent));
-  assert.deepEqual(fields, ['heating', 'prices', 'warms by', 'cools, time constant', 'between plans']);
+  assert.deepEqual(fields, ['heating', 'prices', 'warms by', 'cools, time constant', 'between plans', 'learns from', 'outdoors']);
   await page.screenshot({ path: `${OUT}/heatplan-setup.png` });
   await click('[data-planmake]');
   const made = await ev(() => window.hass.ws.filter((m) => /input_text\/create|entity_registry\/update/.test(m.type)).map((m) => [m.type, m.max || m.new_entity_id]));
