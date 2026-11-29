@@ -157,6 +157,21 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .root.noback:not(.desk) .overlay.app:not(.calnew):not(.clocknew):not(.planedit):not(.pick):not(.flow) .apptitle .back { display: none; }
 @keyframes enter { from { transform: translateY(40px) rotateX(-12deg); opacity: 0; } to { transform: none; opacity: 1; } }
 .apptitle { flex: 0 0 auto; display: flex; align-items: center; gap: 14px; padding: 14px var(--pad) 0; font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.apptitle > span:not(:last-child) { flex: 1 1 auto; }
+.appcog { flex: 0 0 auto; width: 44px; height: 44px; margin: -10px -8px -10px auto; display: grid; place-items: center; border: 1px solid transparent; }
+.appcog svg { width: 22px; height: 22px; fill: var(--fg2); }
+.appcog.on { border-color: var(--line); }
+.appcog.on svg { fill: var(--accent); }
+.settrow { gap: 6px; }
+.settrow .grip { flex: 0 0 auto; width: 36px; align-self: stretch; display: grid; place-items: center; touch-action: none; cursor: grab; }
+.settrow .grip svg { width: 22px; height: 22px; fill: var(--fg2); }
+.settrow .rname { flex: 1 1 auto; min-width: 0; }
+.settrow .eid { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; padding: 2px 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; color: var(--accent); }
+.settrow.dim .rname > span { color: var(--fg2); text-decoration: line-through; }
+.settrow .eye { flex: 0 0 auto; width: 44px; height: 44px; display: grid; place-items: center; }
+.settrow .eye svg { width: 22px; height: 22px; fill: var(--fg2); }
+.settrow .eye.on svg { fill: var(--fg); }
+.settrow.dragging { background: color-mix(in srgb, var(--accent) 18%, transparent) !important; outline: 1px solid var(--accent); }
 .pivots { flex: 0 0 auto; display: flex; gap: 22px; padding: 6px var(--pad) 8px; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
 .pivots::-webkit-scrollbar { display: none; }
 .pivots button { font-size: 34px; font-weight: 300; text-transform: lowercase; color: var(--fg2); transition: color 200ms; }

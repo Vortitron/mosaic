@@ -51,8 +51,9 @@ import { energyMethods } from './energy.js';
 import { clockMethods } from './clock.js';
 import { uiFromHash, uiToHash } from './url.js';
 import { heatPlanMethods } from './heatplan.js';
+import { arrange, pageSettingsMethods } from './pagesettings.js';
 
-const VERSION = '0.7.1-beta.25';
+const VERSION = '0.7.1-beta.26';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const ON = ['on', 'open', 'opening', 'unlocked', 'playing', 'home', 'heat', 'cool', 'heat_cool', 'auto', 'cleaning'];
@@ -393,12 +394,13 @@ class MosaicStart extends HTMLElement {
       const scrollers = [...pane.querySelectorAll('.page, .ppage, .app.clock, .app.calendar, .elist')];
       scrollers.forEach((el, i) => keep(`pane${i}`, el));
     }
-    return { tab: this._tab || 'start', app, scroll, cog: this._hpCog || null, settingsPivot: this._tab === 'settings' ? this._settingsPivot || null : null };
+    return { tab: this._tab || 'start', app, scroll, cog: this._hpCog || null, sett: this._sett || null, settingsPivot: this._tab === 'settings' ? this._settingsPivot || null : null };
   }
 
   _restoreUi(state) {
     if (!state) return;
     if (state.cog) this._hpCog = state.cog;
+    if (state.sett) this._sett = state.sett;
     // A tab that comes once its data has loaded (energy, say) is waited for.
     if (state.tab && state.tab !== 'start') {
       if (this._tabs().includes(state.tab)) this._goTab(state.tab, state.settingsPivot || undefined);
@@ -1600,17 +1602,20 @@ class MosaicStart extends HTMLElement {
 
   // A room or a device, opened like a Windows Phone app: its title small at
   // the top, pivots underneath, one swipeable page per pivot.
-  _appParts(spec) {
+  // In the page's own order, without what it hides (all: with it, as
+  // settings mode shows them; see pagesettings.js).
+  _appParts(spec, all = false) {
     const hass = this._hass;
+    const mine = (ids) => arrange(ids, this._pageConf(spec), all || this._settOn(spec));
     if (spec.kind === 'room') {
       const area = hass.areas && hass.areas[spec.area];
-      return area && { title: area.name, within: area, ids: entitiesByArea(hass).get(spec.area) || [] };
+      return area && { title: area.name, within: area, ids: mine(entitiesByArea(hass).get(spec.area) || []) };
     }
     const dev = hass.devices && hass.devices[spec.device];
     if (!dev) return null;
     const row = deviceList(hass).flatMap(([, rows]) => rows).find((r) => r.device === spec.device);
     const sub = [dev.manufacturer, dev.model].filter(Boolean).join(' ');
-    return { title: deviceName(dev), within: dev, ids: row ? row.ids : [], sub };
+    return { title: deviceName(dev), within: dev, ids: mine(row ? row.ids : []), sub };
   }
 
   _openApp(spec) {
@@ -1628,15 +1633,25 @@ class MosaicStart extends HTMLElement {
       pivots.push(['settings', []]);
     }
     const layer = this._layer();
-    layer.innerHTML = `<div class="overlay app ${this.shadowRoot.querySelector('.root').classList.contains('desk') ? 'wideapp' : ''}" role="dialog" aria-label="${esc(parts.title)}">
-      <div class="apptitle"><button class="back" aria-label="back">&larr;</button><span>${esc(parts.title)}${parts.sub ? `<small>${esc(parts.sub)}</small>` : ''}</span></div>
+    // Settings mode stays on for the page it was turned on for.
+    if (this._sett && this._sett !== this._settKey(this._overlay)) this._sett = null;
+    layer.innerHTML = `<div class="overlay app ${this.shadowRoot.querySelector('.root').classList.contains('desk') ? 'wideapp' : ''}${this._settOn() ? ' sett' : ''}" role="dialog" aria-label="${esc(parts.title)}">
+      <div class="apptitle"><button class="back" aria-label="back">&larr;</button><span>${esc(parts.title)}${parts.sub ? `<small>${esc(parts.sub)}</small>` : ''}</span>${this._settButton(this._overlay)}</div>
       <div class="pivots" role="tablist">${pivots.map(([p], i) => `<button role="tab" data-i="${i}" class="${i ? '' : 'on'}">${esc(p)}</button>`).join('')}</div>
       <div class="ppages">${pivots.map(([p], i) => `<div class="ppage" data-i="${i}" data-pivot="${esc(p)}"></div>`).join('') || '<div class="ppage"><div class="empty">nothing here yet</div></div>'}</div>
       <div class="art" aria-hidden="true"></div>
     </div>`;
     const app = layer.firstElementChild;
     app.querySelector('.back').addEventListener('click', () => this._close());
+    const cog = app.querySelector('.appcog');
+    if (cog) cog.addEventListener('click', () => this._settToggle());
     const pages = app.querySelector('.ppages');
+    // Holding a row (an admin) turns settings mode on; in it, a row's handle drags it.
+    if (this._canEdit()) this._wireHold(pages, '.ppage .row[data-entity]', () => this._settOn() || this._settToggle(true));
+    pages.addEventListener('pointerdown', (e) => {
+      const page = e.target.closest('.ppage');
+      if (page) this._settDown(e, page);
+    });
     const heads = [...app.querySelectorAll('.pivots button')];
     heads.forEach((b) => b.addEventListener('click', () => pages.scrollTo({ left: pages.children[b.dataset.i].offsetLeft - pages.offsetLeft, behavior: reduced() ? 'auto' : 'smooth' })));
     pages.addEventListener('scroll', () => {
@@ -1656,10 +1671,15 @@ class MosaicStart extends HTMLElement {
       requestAnimationFrame(() => pages.scrollTo({ left: pages.children[startAt].offsetLeft - pages.offsetLeft, behavior: 'auto' }));
     }
     pages.addEventListener('click', async (e) => {
+      if (this._suppressClick) {
+        this._suppressClick = false;
+        return;
+      }
       if (e.target.closest('.ppage[data-pivot="settings"]')) {
         await this._deviceSettingsEvent(e);
         return;
       }
+      if (this._settOn() && (await this._settClick(e))) return;
       this._roomClick(e);
     });
     pages.addEventListener('change', (e) => {
@@ -1705,6 +1725,7 @@ class MosaicStart extends HTMLElement {
 
   _roomRow(id, within) {
     const hass = this._hass;
+    if (this._settOn()) return this._settRow(id, shortName(hass, id, within), (this._pageConf(this._overlay).hide || []).includes(id));
     const st = hass.states[id];
     const d = domainOf(id);
     const on = ON.includes(st.state);
@@ -2006,7 +2027,7 @@ class MosaicStart extends HTMLElement {
   }
 }
 
-Object.assign(MosaicStart.prototype, settingsMethods, artMethods, planEditMethods, calendarMethods, energyMethods, clockMethods, heatPlanMethods);
+Object.assign(MosaicStart.prototype, settingsMethods, artMethods, planEditMethods, calendarMethods, energyMethods, clockMethods, heatPlanMethods, pageSettingsMethods);
 
 class MosaicStrategy extends HTMLElement {
   // The same settings for a whole Mosaic dashboard ("Edit dashboard").
