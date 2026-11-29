@@ -75,19 +75,22 @@ export function fracOf(value, lo, hi) {
 
 // Where the room is likely to be, hour by hour, if the heating follows the
 // plan: it warms early enough to reach a planned hour (at `rate` degrees an
-// hour), holds what is wanted, and otherwise cools towards the outdoor
-// temperature with time constant `tau` hours. Between plans it keeps `idle`.
-// A rough guide, not a promise, shown behind the bars. `start`: the room's
-// temperature now (null: taken to be where it is meant to be). `outdoor(t)`:
-// the outdoor temperature at a moment. One value per row, at its start (the
-// first row: now).
-export function predict({ rows, now, start, rate = 2, tau = 4, idle, outdoor = () => 5 }) {
+// hour), holds what is wanted, and otherwise drifts towards `rest(t)` (the
+// temperature it settles at with the heating off, which follows the outdoors:
+// see thermal-model.js) with time constant `tau` hours. Between plans it is
+// held at `idle`, or (idle null) left unheated but kept above `floor` (a frost
+// guard). `start`: the room's temperature now (null: taken to be where it is
+// meant to be). One value per row, at its start (the first row: now), and
+// one more at the end of the last.
+export function predict({ rows, now, start, rate = 2, tau = 4, idle = null, floor = null, rest, outdoor = () => 5 }) {
   if (!rows.length) return [];
   const H = 3600e3;
+  const restAt = rest || outdoor;
+  const between = idle ?? floor ?? -Infinity;
   const planned = rows.filter((r) => r.value !== null);
   const want = (t) => {
     const r = rows.find((x) => t >= x.start.getTime() && t < x.start.getTime() + H);
-    return r && r.value !== null ? r.value : idle;
+    return r && r.value !== null ? r.value : between;
   };
   // What it must be at t to make every planned hour still to come.
   const need = (t) => {
@@ -99,16 +102,18 @@ export function predict({ rows, now, start, rate = 2, tau = 4, idle, outdoor = (
     return v;
   };
   const step = H / 10;
-  const end = rows[rows.length - 1].start.getTime();
+  const ends = [...rows.slice(1).map((r) => r.start.getTime()), rows[rows.length - 1].start.getTime() + H];
   let t = now.getTime();
   let T = Number.isFinite(start) ? start : need(t);
+  if (!Number.isFinite(T)) T = restAt(now);
   const out = [Math.round(T * 10) / 10];
-  for (let i = 1; i < rows.length; i++) {
-    const until = Math.min(end, rows[i].start.getTime());
+  for (const until of ends) {
     while (t < until) {
       const dt = Math.min(step, until - t);
+      // Aimed at the end of the step (just inside it), so a planned hour is
+      // reached on time and held to its end.
       const n = need(t + dt - 1);
-      const o = outdoor(new Date(t));
+      const o = restAt(new Date(t));
       const cooled = o + (T - o) * Math.exp(-dt / H / Math.max(0.1, tau));
       T = cooled >= n ? cooled : Math.min(n, Math.max(cooled, T + (rate * dt) / H));
       t += dt;
@@ -117,6 +122,9 @@ export function predict({ rows, now, start, rate = 2, tau = 4, idle, outdoor = (
   }
   return out;
 }
+
+// The middle of each row's hour, from predict's values at their starts.
+export const midHours = (vals) => vals.slice(0, -1).map((v, i) => Math.round(((v + vals[i + 1]) / 2) * 10) / 10);
 
 // A number from the settings: as written, or read from an entity (a model
 // that learns, such as GamlaBio's input_number.bio_heat_rate); else `dflt`.

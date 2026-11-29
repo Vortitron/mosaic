@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  fracOf, hourPrices, parsePlan, predict, priceScale, readNum, planAt, planEntityFor, planRange, planRows, planSummary, planText, valueAt,
+  fracOf, hourPrices, midHours, parsePlan, predict, priceScale, readNum, planAt, planEntityFor, planRange, planRows, planSummary, planText, valueAt,
 } from '../src/heatplan-model.js';
 
 const d = (y, m, day, h = 0, min = 0) => new Date(y, m - 1, day, h, min);
@@ -55,7 +55,7 @@ test('where the room is likely to be: warmed in time, then cooling', () => {
   const plan = { start: now, mins: 60, values: [null, null, null, null, 20, 20] };
   const rows = planRows(plan, now, 10);
   const g = predict({ rows, now, start: 13, rate: 2, tau: 4, idle: 13, outdoor: () => 0 });
-  assert.equal(g.length, 10);
+  assert.equal(g.length, 11, 'each row, and the end of the last');
   assert.equal(g[0], 13, 'now: as it reads');
   // Seven degrees at two an hour: it starts at half past ten.
   assert.ok(g[1] > 13.5 && g[1] <= 14, 'half an hour in by 11:00');
@@ -67,6 +67,13 @@ test('where the room is likely to be: warmed in time, then cooling', () => {
   // Too far to go in the time: it gets as warm as it can.
   const late = predict({ rows: planRows({ start: now, mins: 60, values: [null, 22] }, now, 3), now, start: 13, rate: 2, tau: 4, idle: 13 });
   assert.equal(late[1], 15, 'two degrees in the hour: short of 22');
+  // Unheated between plans: it drifts to where it settles (13° here, not
+  // the 0° outdoors), and is kept above a frost guard.
+  const drift = predict({ rows: planRows(null, now, 12), now, start: 18, rate: 2, tau: 3, rest: () => 13 });
+  assert.ok(drift[3] < 15 && drift[11] > 13 && drift[11] < 13.2, `drifts to 13: ${drift.join(' ')}`);
+  const guard = predict({ rows: planRows(null, now, 12), now, start: 18, rate: 2, tau: 3, floor: 15, rest: () => 5 });
+  assert.equal(guard[12], 15, 'held at the frost guard');
+  assert.deepEqual(midHours([10, 12, 13]), [11, 12.5]);
   // No reading: taken to be where it should be.
   assert.equal(predict({ rows, now, start: null, rate: 2, tau: 4, idle: 13 })[0], 13);
 });

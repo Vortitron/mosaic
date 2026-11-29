@@ -11,8 +11,10 @@
 
 import { mdiChevronDown, mdiCog } from '@mdi/js';
 import {
-  fracOf, hourPrices, hourStart, parsePlan, planEntityFor, planRange, planRows, planSummary, planText, predict, priceScale, readNum, valueAt, PLAN_MAX,
+  fracOf, hourPrices, hourStart, midHours, parsePlan, planEntityFor, planRange, planRows, planText, predict, priceScale, readNum, valueAt, PLAN_MAX,
 } from './heatplan-model.js';
+import { fitRoom } from './thermal-model.js';
+import { entitiesByArea } from './model.js';
 import { extremes, forecastSlots, median, priceStep } from './clock-model.js';
 import { CHEAP, DEAR, stepColour } from './clock.js';
 import { HEAT_DOMAINS, heatingOf } from './backs.js';
@@ -25,6 +27,42 @@ const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const fmt = (v) => `${Math.round(v * 10) / 10}°`;
 const hh = (d) => String(d.getHours()).padStart(2, '0');
 const OPEN_KEY = 'mosaic.hplan';
+const FIT_KEY = 'mosaic.hpfit.';
+const LEARN_DAYS = 10;
+// An outdoor thermometer, by its name (a heat pump's outdoor unit counts).
+const OUTDOOR = /outdoor|outside|utomhus|utetemp|exterior|external/i;
+const ROW = 30; // a row and the gap under it, in px (see .hrow in styles.js)
+
+// The likely temperature through the day as one smooth line down the bars:
+// x in % of the bar, y in px, a Catmull-Rom curve through the middle of
+// each hour.
+function linePath(mids, lo, hi) {
+  const pts = mids.map((v, i) => [fracOf(v, lo, hi) * 100, i * ROW + 14]);
+  if (!pts.length) return '';
+  let d = `M${pts[0][0].toFixed(2)},${pts[0][1]}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[i + 2] || p2;
+    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+    const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+    d += ` C${c1[0].toFixed(2)},${c1[1].toFixed(1)} ${c2[0].toFixed(2)},${c2[1].toFixed(1)} ${p2[0].toFixed(2)},${p2[1]}`;
+  }
+  return d;
+}
+
+// What is planned, briefly: "16–18° · 09:00–17:00".
+function brief(rows) {
+  const set = rows.filter((r) => r.value !== null);
+  if (!set.length) return '';
+  const vs = set.map((r) => r.value);
+  const lo = Math.min(...vs);
+  const hi = Math.max(...vs);
+  const end = new Date(set[set.length - 1].start.getTime() + 3600e3);
+  const t = lo === hi ? fmt(lo) : `${Math.round(lo * 10) / 10}–${fmt(hi)}`;
+  return `${t} · ${hh(set[0].start)}:00–${hh(end)}:00`;
+}
 // How fast a room warms and cools when nothing says: a heat pump in a
 // house, roughly. The cog sets them, or reads them from a model that learns.
 const WARM = 2;
@@ -114,7 +152,8 @@ export const heatPlanMethods = {
     const [lo, hi] = planRange(Number(isNum(setpoint) ? a.min : a.min_temp), Number(isNum(setpoint) ? a.max : a.max_temp), a.unit_of_measurement || '°');
     const conf = this._hpConf(setpoint);
     const setNow = Number(isNum(setpoint) ? sp.state : a.temperature);
-    const idle = readNum(hass.states, conf.idle, Number.isFinite(setNow) ? setNow : lo);
+    const fit = this._hpLearnt(el);
+    const learnt = fit && fit.ok ? fit : null;
     // Outdoors: the hourly forecast while it is held, else the weather now.
     const fc = this._clockForecast ? this._clockForecast(true) : null;
     const slots = fc && fc.list ? forecastSlots(fc.list) : [];
@@ -125,10 +164,103 @@ export const heatPlanMethods = {
       return s ? s.value : Number.isFinite(outNow) ? outNow : 5;
     };
     const roomNow = el.dataset.now === '' ? NaN : Number(el.dataset.now);
-    const params = { now, start: Number.isFinite(roomNow) ? roomNow : null, rate: readNum(hass.states, conf.warm, WARM), tau: readNum(hass.states, conf.cool, COOL), idle, outdoor };
+    // Between plans: held at a temperature the cog sets; else, learnt, left
+    // to the automation, which is taken to let it drift but no lower than
+    // it has kept it lately; else held at what it is set to now.
+    const idle = conf.idle !== undefined ? readNum(hass.states, conf.idle, null) : learnt ? null : Number.isFinite(setNow) ? setNow : lo;
+    const params = {
+      now,
+      start: Number.isFinite(roomNow) ? roomNow : null,
+      rate: readNum(hass.states, conf.warm, learnt && learnt.rate ? learnt.rate : WARM),
+      tau: readNum(hass.states, conf.cool, learnt ? learnt.tau : COOL),
+      idle,
+      floor: learnt ? learnt.floor : null,
+      rest: learnt ? (t) => learnt.a + learnt.b * outdoor(t) : outdoor,
+    };
     const series = this._hpPrice(setpoint);
     const prices = hourPrices(rows, series ? series.slots : []);
-    return { setpoint, entity, rows, lo, hi, params, series, prices };
+    return { setpoint, entity, rows, lo, hi, params, series, prices, fit };
+  },
+
+  // The room's thermometer, an outdoor one, and the heating's power, as
+  // Home Assistant keeps hourly means of them (state_class measurement).
+  _hpSources(el) {
+    const hass = this._hass;
+    const conf = this._hpConf(el.dataset.setpoint);
+    const st = (id) => hass.states[id];
+    const measured = (id) => !!st(id) && st(id).attributes.state_class === 'measurement';
+    const dc = (id, c) => !!st(id) && st(id).attributes.device_class === c;
+    const label = (id) => `${id} ${(st(id) && st(id).attributes.friendly_name) || ''}`;
+    const area = el.dataset.area && hass.areas ? hass.areas[el.dataset.area] : null;
+    const mine = area ? entitiesByArea(hass).get(area.area_id) || [] : [];
+    const temp = conf.room_sensor
+      || (area && measured(area.temperature_entity_id) ? area.temperature_entity_id : null)
+      || mine.find((id) => id.startsWith('sensor.') && dc(id, 'temperature') && measured(id) && !OUTDOOR.test(label(id)))
+      || null;
+    let out = conf.outdoor || null;
+    if (!out) {
+      const wid = this._clockWeatherId ? this._clockWeatherId() : null;
+      const now = wid && st(wid) ? Number(st(wid).attributes.temperature) : NaN;
+      const cands = Object.keys(hass.states).filter((id) => id.startsWith('sensor.') && dc(id, 'temperature') && measured(id) && OUTDOOR.test(label(id)) && !/forecast/i.test(label(id)) && Number.isFinite(Number(st(id).state)));
+      cands.sort((x, y) => (Number.isFinite(now) ? Math.abs(Number(st(x).state) - now) - Math.abs(Number(st(y).state) - now) : 0) || x.localeCompare(y));
+      out = cands[0] || null;
+    }
+    const heat = mine.filter((id) => id.startsWith('sensor.') && dc(id, 'power') && measured(id) && /heat|värme|radiator|pump/i.test(label(id)));
+    return { temp, out, heat };
+  },
+
+  // What the room's history says about it (see thermal-model.js): read every
+  // few hours, kept on the screen so a reload has it at once.
+  _hpLearnt(el) {
+    const setpoint = el.dataset.setpoint;
+    if (!this._hpFits) this._hpFits = new Map();
+    let f = this._hpFits.get(setpoint);
+    if (!f) {
+      try {
+        f = JSON.parse(localStorage.getItem(`${FIT_KEY}${setpoint}`) || 'null');
+      } catch (e) {
+        f = null;
+      }
+      if (f) this._hpFits.set(setpoint, f);
+    }
+    const ids = this._hpSources(el);
+    const sig = JSON.stringify(ids);
+    if (!this._hpLearning) this._hpLearning = new Set();
+    if (ids.temp && (!f || f.sig !== sig || Date.now() - f.at > 3 * 3600e3) && !this._hpLearning.has(setpoint)) this._hpFetchFit(el, ids, sig);
+    return f && f.sig === sig ? f.fit : null;
+  },
+
+  async _hpFetchFit(el, ids, sig) {
+    const setpoint = el.dataset.setpoint;
+    this._hpLearning.add(setpoint);
+    let fit;
+    try {
+      const end = new Date();
+      const start = new Date(end.getTime() - LEARN_DAYS * 86400e3);
+      const r = await this._hass.callWS({ type: 'recorder/statistics_during_period', start_time: start.toISOString(), end_time: end.toISOString(), statistic_ids: [ids.temp, ids.out, ...ids.heat].filter(Boolean), period: 'hour', types: ['mean'] });
+      const rows = (id) => ((r && r[id]) || []).map((x) => ({ start: typeof x.start === 'number' ? x.start : Date.parse(x.start), mean: x.mean }));
+      let heat = null;
+      if (ids.heat.length) {
+        const sum = new Map();
+        for (const id of ids.heat) for (const x of rows(id)) sum.set(x.start, (sum.get(x.start) || 0) + (Number.isFinite(x.mean) ? x.mean : 0));
+        heat = [...sum].map(([s, mean]) => ({ start: s, mean }));
+      }
+      fit = fitRoom({ temp: rows(ids.temp), out: ids.out ? rows(ids.out) : null, heat });
+    } catch (e) {
+      fit = { ok: false, hours: 0 };
+    }
+    const f = { at: Date.now(), sig, fit };
+    this._hpFits.set(setpoint, f);
+    try {
+      localStorage.setItem(`${FIT_KEY}${setpoint}`, JSON.stringify(f));
+    } catch (e) {
+      /* learnt again next time */
+    }
+    this._hpLearning.delete(setpoint);
+    if (el.isConnected) {
+      el._html = null;
+      this._fillHeatPlans(el.parentElement);
+    }
   },
 
   _hpInner(el) {
@@ -143,9 +275,16 @@ export const heatPlanMethods = {
     // Folded, only what is planned is needed (for the line under the title).
     const m = made && open ? this._hpModel(el) : null;
     const rows = m ? m.rows : made ? planRows(parsePlan(this._hpText(entity)), new Date(), HOURS) : [];
-    const said = planSummary(rows, (d) => `${hh(d)}:00`);
+    const said = brief(rows);
     const sum = !made ? 'not set up' : said || 'nothing planned';
-    const head = `<div class="hphead"><button class="hptoggle" data-hptoggle="" aria-expanded="${open}"><span class="hpt">plan the day</span><span class="hps">${esc(sum)}</span>${svg(mdiChevronDown, `hpchev${open ? ' up' : ''}`)}</button>`
+    // Folded and planned: the day as a strip of 24 little bars, then briefly.
+    let strip = '';
+    if (said && !open) {
+      const sp = hass.states[setpoint].attributes;
+      const [lo, hi] = planRange(Number(isNum(setpoint) ? sp.min : sp.min_temp), Number(isNum(setpoint) ? sp.max : sp.max_temp));
+      strip = `<svg class="hpmini" viewBox="0 0 48 12" aria-hidden="true">${rows.map((r, i) => (r.value === null ? `<rect x="${i * 2}" y="11" width="1.4" height="1" class="off"/>` : `<rect x="${i * 2}" y="${(12 - Math.max(1.5, ((r.value - lo) / (hi - lo || 1)) * 12)).toFixed(1)}" width="1.4" height="${Math.max(1.5, ((r.value - lo) / (hi - lo || 1)) * 12).toFixed(1)}"/>`)).join('')}</svg>`;
+    }
+    const head = `<div class="hphead"><button class="hptoggle" data-hptoggle="" aria-expanded="${open}"><span class="hpt">plan the day</span><span class="hps">${strip}${esc(sum)}</span>${svg(mdiChevronDown, `hpchev${open ? ' up' : ''}`)}</button>`
       + `${open && made && said ? '<button class="clkchip" data-planclear="">clear</button>' : ''}`
       + `${open && admin && made ? `<button class="hpcog${cog ? ' on' : ''}" data-hpcog="" aria-label="plan settings" aria-pressed="${cog}">${svg(mdiCog)}</button>` : ''}</div>`;
     if (!open) return head;
@@ -162,7 +301,7 @@ export const heatPlanMethods = {
 
   _hpBarsHtml(m) {
     const { rows, lo, hi, params, series, prices } = m;
-    const likely = predict({ rows, ...params });
+    const likely = midHours(predict({ rows, ...params }));
     const ex = series ? extremes(series.slots, params.now) : null;
     const mid = ex ? median(ex.values) : null;
     const colour = (p) => (p === null || !ex ? 'transparent' : stepColour(priceStep(p, ex.lo.value, mid, ex.hi.value), CHEAP, DEAR));
@@ -174,7 +313,7 @@ export const heatPlanMethods = {
       const price = ps ? `<span class="hpr" title="${esc(p === null ? 'no price yet' : `${p.toFixed(2)} ${series.unit}`)}">${p === null ? '' : `<s style="left:${Math.min(at(0), at(p)).toFixed(1)}%;width:${Math.abs(at(p) - at(0)).toFixed(1)}%;background:${colour(p)}"></s>`}</span>` : '';
       return `<div class="hrow${i === 0 ? ' now' : ''}${r.value === null ? ' auto' : ''}" data-i="${i}">`
         + `<span class="hlab">${esc(label(r.start, i))}</span>`
-        + `<span class="hbar"><u style="width:${(fracOf(likely[i], lo, hi) * 100).toFixed(1)}%"></u><i style="width:${(fracOf(r.value, lo, hi) * 100).toFixed(1)}%"></i><b>${r.value === null ? `~${fmt(likely[i])}` : fmt(r.value)}</b></span>`
+        + `<span class="hbar"><i style="width:${(fracOf(r.value, lo, hi) * 100).toFixed(1)}%"></i><b>${r.value === null ? `~${fmt(likely[i])}` : fmt(r.value)}</b></span>`
         + `${price}</div>`;
     }).join('');
     const tick = (pos, text, cls = '') => `<span${cls ? ` class="${cls}"` : ''} style="left:${pos.toFixed(1)}%">${esc(text)}</span>`;
@@ -184,7 +323,9 @@ export const heatPlanMethods = {
     const tscale = tick(0, 'auto') + tick(fracOf(lo, lo, hi) * 100, fmt(lo), 'from') + [tmid, hi].map((v) => tick(fracOf(v, lo, hi) * 100, fmt(v))).join('');
     const pscale = ps ? ps.ticks.map((v) => tick(at(v), String(Math.round(v * 100) / 100))).join('') : '';
     const unit = series ? String(series.unit).replace(/^SEK/, 'kr').replace(/^EUR/, '€').replace(/^NOK|^DKK/, 'kr') : '';
-    return `<div class="hbars${ps ? ' priced' : ''}" data-lo="${lo}" data-hi="${hi}">${bars}`
+    const tall = rows.length * ROW - 2;
+    const line = `<svg class="hline" viewBox="0 0 100 ${tall}" preserveAspectRatio="none" style="height:${tall}px" aria-hidden="true"><path d="${linePath(likely, lo, hi)}" vector-effect="non-scaling-stroke"/></svg>`;
+    return `<div class="hbars${ps ? ' priced' : ''}" data-lo="${lo}" data-hi="${hi}">${bars}${line}`
       + `<div class="hrow hscale"><span class="hlab"></span><span class="hsc">${tscale}</span>${ps ? `<span class="hsc hpsc">${pscale}</span>` : ''}</div></div>`
       + `<div class="hkey"><span><i class="kw"></i>wanted</span><span><i class="kl"></i>likely</span>${ps ? `<span><i class="kp"></i>price, ${esc(unit)}</span>` : ''}</div>`;
   },
@@ -211,16 +352,29 @@ export const heatPlanMethods = {
     const pChosen = conf.prices === false ? 'none' : this._config.price_entity || '';
     const autoP = !this._config.price_entity && this._clockPrice ? this._clockPrice() : null;
     html += `<label class="field"><span>prices</span><select data-hpk="prices">${opt('', autoP ? `automatic: ${name(autoP.id)}` : 'automatic', pChosen)}${opt('none', 'none', pChosen)}${priced.map((id) => opt(id, name(id), pChosen)).join('')}</select></label>`;
-    const learnt = (re, words) => all.filter((id) => /^(input_number|number|sensor)\./.test(id) && (re.test(unitOf(id)) || false) && words.test(`${id} ${name(id)}`));
-    const warms = learnt(/^°.?\/h$|^K\/h$/, /./);
-    html += `<label class="field"><span>warms by</span><select data-hpk="warm">${warms.map((id) => opt(id, `${name(id)} (${hass.states[id].state}${unitOf(id)})`, conf.warm ?? WARM)).join('')}${[1, 1.5, 2, 3, 4].map((v) => opt(v, `${v}° an hour`, conf.warm ?? WARM)).join('')}</select></label>`;
-    const cools = learnt(/^h$/, /tau|thermal|time.?constant|cool/i);
-    html += `<label class="field"><span>cools, time constant</span><select data-hpk="cool">${cools.map((id) => opt(id, `${name(id)} (${hass.states[id].state} h)`, conf.cool ?? COOL)).join('')}${[2, 3, 4, 6, 8, 12].map((v) => opt(v, `${v} hours`, conf.cool ?? COOL)).join('')}</select></label>`;
+    // Learnt from the room's history (see _hpLearnt), unless set here.
+    const f = this._hpLearnt(el);
+    const fit = f && f.ok ? f : null;
+    const src = this._hpSources(el);
+    const helpers = (re, words) => all.filter((id) => /^(input_number|number|sensor)\./.test(id) && re.test(unitOf(id)) && words.test(`${id} ${name(id)}`));
+    const warms = helpers(/^°.?\/h$|^K\/h$/, /./);
+    const warmAuto = fit && fit.rate ? `learnt: ${fit.rate}° an hour` : `typical: ${WARM}° an hour`;
+    html += `<label class="field"><span>warms by</span><select data-hpk="warm">${opt('', warmAuto, conf.warm)}${warms.map((id) => opt(id, `${name(id)} (${hass.states[id].state}${unitOf(id)})`, conf.warm)).join('')}${[1, 1.5, 2, 3, 4].map((v) => opt(v, `${v}° an hour`, conf.warm)).join('')}</select></label>`;
+    const cools = helpers(/^h$/, /tau|thermal|time.?constant|cool/i);
+    const coolAuto = fit ? `learnt: ${fit.tau} hours` : `typical: ${COOL} hours`;
+    html += `<label class="field"><span>cools, time constant</span><select data-hpk="cool">${opt('', coolAuto, conf.cool)}${cools.map((id) => opt(id, `${name(id)} (${hass.states[id].state} h)`, conf.cool)).join('')}${[2, 3, 4, 6, 8, 12].map((v) => opt(v, `${v} hours`, conf.cool)).join('')}</select></label>`;
     const sp = hass.states[setpoint];
     const [lo, hi] = planRange(Number(isNum(setpoint) ? sp.attributes.min : sp.attributes.min_temp), Number(isNum(setpoint) ? sp.attributes.max : sp.attributes.max_temp));
     const nums = [];
     for (let v = Math.ceil(lo); v <= hi; v++) nums.push(v);
-    html += `<label class="field"><span>between plans</span><select data-hpk="idle">${opt('', `as set now (${fmt(Number(isNum(setpoint) ? sp.state : sp.attributes.temperature))})`, conf.idle)}${nums.map((v) => opt(v, fmt(v), conf.idle)).join('')}</select></label>`;
+    const idleAuto = fit ? `unheated, kept above ${fmt(fit.floor)}` : `held at its setting (${fmt(Number(isNum(setpoint) ? sp.state : sp.attributes.temperature))})`;
+    html += `<label class="field"><span>between plans</span><select data-hpk="idle">${opt('', idleAuto, conf.idle)}${nums.map((v) => opt(v, `held at ${fmt(v)}`, conf.idle)).join('')}</select></label>`;
+    // Where the learning comes from, by entity id, and what it found.
+    const said = fit
+      ? `Settles at ${fmt(fit.a)} when it is 0° outside${fit.b ? `, ${fmt(fit.a + fit.b * 10)} at 10°` : ''}. From ${fit.hours} hours of`
+      : f && !f.ok ? `Not enough history yet (${f.hours} hours) in` : src.temp ? 'Learning from' : 'Nothing to learn from: the room has no thermometer with history.';
+    const list = [src.temp, src.out, ...src.heat].filter(Boolean);
+    html += `<div class="hplearnt">${esc(said)}${list.length && src.temp ? `<span>${list.map((id) => `<code>${esc(id)}</code>`).join(' ')}</span>` : ''}</div>`;
     return `${html}</div>`;
   },
 
@@ -346,12 +500,13 @@ export const heatPlanMethods = {
   _hpPaint(drag) {
     const vals = this._hpValues(drag);
     const rows = drag.m.rows.map((r, i) => ({ ...r, value: vals[i] }));
-    const likely = predict({ rows, ...drag.m.params });
+    const likely = midHours(predict({ rows, ...drag.m.params }));
+    const path = drag.box.querySelector('.hline path');
+    if (path) path.setAttribute('d', linePath(likely, drag.lo, drag.hi));
     drag.box.querySelectorAll('.hrow:not(.hscale)').forEach((row, i) => {
       const v = vals[i];
       row.classList.toggle('auto', v === null);
       row.querySelector('i').style.width = `${(fracOf(v, drag.lo, drag.hi) * 100).toFixed(1)}%`;
-      row.querySelector('u').style.width = `${(fracOf(likely[i], drag.lo, drag.hi) * 100).toFixed(1)}%`;
       row.querySelector('b').textContent = v === null ? `~${fmt(likely[i])}` : fmt(v);
     });
   },

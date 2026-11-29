@@ -362,7 +362,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .hphead { display: flex; align-items: center; gap: 8px; margin: 10px 0 6px; }
 .hptoggle { flex: 1 1 auto; display: grid; grid-template-columns: 1fr auto; align-items: center; text-align: left; min-height: 48px; padding: 0; }
 .hpt { font-size: 22px; font-weight: 300; color: var(--fg); }
-.hps { grid-row: 2; font-size: 15px; color: var(--fg2); }
+.hps { grid-row: 2; font-size: 15px; color: var(--fg2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hpchev { grid-row: 1 / span 2; grid-column: 2; width: 28px; height: 28px; fill: var(--fg2); transition: transform 150ms; }
 .hpchev.up { transform: rotate(180deg); }
 .hpcog { flex: 0 0 auto; width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid transparent; }
@@ -373,14 +373,13 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .hpmake .pbtn { margin-bottom: 0; }
 .hpset { margin: 0 0 12px; padding: 2px 12px; border-left: 3px solid var(--accent); }
 .hpset .field { margin: 8px 0 10px; }
-.hbars { --pw: 0px; display: flex; flex-direction: column; gap: 2px; user-select: none; -webkit-user-select: none; }
+.hbars { --pw: 0px; position: relative; display: flex; flex-direction: column; gap: 2px; user-select: none; -webkit-user-select: none; }
 .hbars.priced { --pw: 72px; }
 .hrow { display: grid; grid-template-columns: 44px 1fr var(--pw); column-gap: 8px; height: 28px; }
 .hlab { font-size: 13px; color: var(--fg2); display: flex; align-items: center; touch-action: pan-y; white-space: nowrap; }
 .hrow.now .hlab { color: var(--fg); font-weight: 600; }
 .hbar { position: relative; touch-action: none; cursor: ew-resize; background: color-mix(in srgb, var(--fg) 4%, transparent); }
 .hbar::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 14%; border-right: 1px dashed var(--line); }
-.hbar u { position: absolute; left: 0; top: 3px; bottom: 3px; background: color-mix(in srgb, var(--accent) 32%, transparent); transition: width 80ms linear; }
 .hbar i { position: absolute; left: 0; top: 9px; bottom: 9px; background: var(--accent); transition: width 80ms linear; }
 .hrow.auto .hbar i { background: transparent; }
 .hbar b { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); font-size: 13px; font-weight: 500; color: var(--fg); }
@@ -388,6 +387,13 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .hpr { position: relative; touch-action: pan-y; }
 .hpr s { position: absolute; top: 7px; bottom: 7px; text-decoration: none; }
 .hrow.hscale { height: 22px; margin-top: 2px; }
+.hline { position: absolute; top: 0; left: 52px; width: calc(100% - 52px - var(--pw) - 8px); pointer-events: none; overflow: visible; }
+.hline path { fill: none; stroke: var(--fg); stroke-width: 2; stroke-linejoin: round; opacity: .85; }
+.hpmini { width: 48px; height: 12px; margin-right: 8px; vertical-align: -1px; fill: var(--accent); }
+.hpmini .off { fill: var(--line); }
+.hplearnt { font-size: 15px; color: var(--fg2); margin: 2px 0 8px; }
+.hplearnt span { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 4px; }
+.hplearnt code { font-size: 13px; color: var(--fg); user-select: all; -webkit-user-select: all; }
 .hsc { position: relative; border-top: 1px solid var(--line); font-size: 12px; color: var(--fg2); }
 .hsc span { position: absolute; top: 3px; transform: translateX(-50%); white-space: nowrap; }
 .hsc span:first-child, .hsc span.from { transform: none; padding-left: 3px; }
@@ -396,7 +402,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .hkey span { display: inline-flex; align-items: center; gap: 6px; }
 .hkey i { display: inline-block; width: 18px; height: 10px; }
 .hkey .kw { background: var(--accent); height: 6px; }
-.hkey .kl { background: color-mix(in srgb, var(--accent) 32%, transparent); height: 14px; }
+.hkey .kl { height: 0; border-top: 2px solid var(--fg); }
 .hkey .kp { background: linear-gradient(90deg, #1fa37a, #8b9099, #e07b12); }
 .bheat.pheat { gap: 18px; }
 .bheat.pheat .bgauge { flex: 0 0 230px; }

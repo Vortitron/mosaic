@@ -52,7 +52,7 @@ import { clockMethods } from './clock.js';
 import { uiFromHash, uiToHash } from './url.js';
 import { heatPlanMethods } from './heatplan.js';
 
-const VERSION = '0.7.1-beta.23';
+const VERSION = '0.7.1-beta.24';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const ON = ['on', 'open', 'opening', 'unlocked', 'playing', 'home', 'heat', 'cool', 'heat_cool', 'auto', 'cleaning'];
@@ -374,22 +374,56 @@ class MosaicStart extends HTMLElement {
   }
 
   // Where the viewer is: the tab, and the room or device app with its pivot.
+  // Where the viewer is: the tab, and the room or device app with its pivot;
+  // and, for a redraw or a save (not the address), how far down each was
+  // scrolled and what was open in it, so a change of setting doesn't land
+  // them back at the top with it folded away.
   _uiState() {
     const o = this._overlay;
-    return {
-      tab: this._tab || 'start',
-      app: o && (o.kind === 'room' || o.kind === 'device') ? { kind: o.kind, area: o.area, device: o.device, pivot: this._appPivot || null } : null,
+    const root = this.shadowRoot;
+    const app = o && (o.kind === 'room' || o.kind === 'device') ? { kind: o.kind, area: o.area, device: o.device, pivot: this._appPivot || null } : null;
+    const scroll = {};
+    const keep = (key, el) => {
+      if (el && el.scrollTop > 0) scroll[key] = el.scrollTop;
     };
+    if (app && app.pivot) keep('app', root.querySelector(`.layer .ppage[data-pivot="${CSS.escape(app.pivot)}"]`));
+    const pane = root.querySelector('.tabpane.on');
+    if (pane) {
+      keep('pane', pane);
+      const scrollers = [...pane.querySelectorAll('.page, .ppage, .app.clock, .app.calendar, .elist')];
+      scrollers.forEach((el, i) => keep(`pane${i}`, el));
+    }
+    return { tab: this._tab || 'start', app, scroll, cog: this._hpCog || null, settingsPivot: this._tab === 'settings' ? this._settingsPivot || null : null };
   }
 
   _restoreUi(state) {
     if (!state) return;
+    if (state.cog) this._hpCog = state.cog;
     // A tab that comes once its data has loaded (energy, say) is waited for.
     if (state.tab && state.tab !== 'start') {
-      if (this._tabs().includes(state.tab)) this._goTab(state.tab);
+      if (this._tabs().includes(state.tab)) this._goTab(state.tab, state.settingsPivot || undefined);
       else this._wantTab = state.tab;
     }
     if (state.app) this._openApp({ ...state.app, under: null });
+    const scroll = state.scroll || {};
+    if (!Object.keys(scroll).length) return;
+    // Put back once the page has its content (a tab may fill a moment later).
+    const put = () => {
+      const root = this.shadowRoot;
+      if (scroll.app !== undefined && state.app && state.app.pivot) {
+        const page = root.querySelector(`.layer .ppage[data-pivot="${CSS.escape(state.app.pivot)}"]`);
+        if (page) page.scrollTop = scroll.app;
+      }
+      const pane = root.querySelector('.tabpane.on');
+      if (pane) {
+        if (scroll.pane !== undefined) pane.scrollTop = scroll.pane;
+        [...pane.querySelectorAll('.page, .ppage, .app.clock, .app.calendar, .elist')].forEach((el, i) => {
+          if (scroll[`pane${i}`] !== undefined) el.scrollTop = scroll[`pane${i}`];
+        });
+      }
+    };
+    requestAnimationFrame(put);
+    setTimeout(put, 400);
   }
 
   // The address follows the viewer (see uiToHash), replaced rather than

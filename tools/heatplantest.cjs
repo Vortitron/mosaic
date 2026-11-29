@@ -74,8 +74,24 @@ const BASE = process.env.URL || 'http://127.0.0.1:18766/tools/harness/';
   assert.equal(labels.length, 24);
   assert.deepEqual([labels[0], labels[1], labels[15]], ['Sat 09', '10', 'Sun 00']);
 
-  // The cog: warms by 3° an hour, saved in the dashboard by setpoint.
+  // The cog: what it learnt from the hallway's last ten days (made up to
+  // settle at 15 + 0.3 × outdoor, k 0.25/h, 2.5°/h), and from which ids.
   await click('[data-hpcog]');
+  await page.waitForTimeout(400);
+  const opts = await ev(() => ['warm', 'cool', 'idle'].map((k) => window.card.shadowRoot.querySelector(`select[data-hpk="${k}"] option`).textContent));
+  console.log('learnt:', opts.join(' | '), '|', await q('.hplearnt'));
+  assert.match(opts[0], /^learnt: 2\.[3-7]° an hour$/);
+  assert.match(opts[1], /^learnt: [34](\.\d)? hours$/);
+  assert.match(opts[2], /^unheated, kept above /);
+  assert.match(await q('.hplearnt'), /^Settles at 1[45](\.\d)?° when it is 0° outside, .*sensor\.hallway_temperature sensor\.outdoor_temperature sensor\.heat_pump_power$/);
+  // A redraw (as after a save) keeps the cog open and the page where it was.
+  await ev(() => { const p = window.card.shadowRoot.querySelector('.layer .ppage[data-pivot="climate"]'); p.scrollTop = 300; });
+  const before = await ev(() => window.card.shadowRoot.querySelector('.layer .ppage[data-pivot="climate"]').scrollTop);
+  await ev(() => window.card._render());
+  await page.waitForTimeout(900);
+  assert.equal(await has('.hpset'), true, 'the cog still open');
+  assert.equal(await ev(() => window.card.shadowRoot.querySelector('.layer .ppage[data-pivot="climate"]').scrollTop), before, 'scrolled where it was');
+  // Warms by 3° an hour, saved in the dashboard by setpoint.
   await ev(() => { const s = window.card.shadowRoot.querySelector('select[data-hpk="warm"]'); s.value = '3'; s.dispatchEvent(new Event('change', { bubbles: true })); });
   await page.waitForTimeout(500);
   assert.deepEqual(await ev(() => window.card._config.heat_plans), { 'climate.house': { warm: 3 } });
@@ -100,16 +116,21 @@ const BASE = process.env.URL || 'http://127.0.0.1:18766/tools/harness/';
   console.log('saved:', saved);
   assert.match(saved, /^2026-11-28T09:00\/60\/,,(\d+(\.5)?,){4}\d+(\.5)?$/, 'only 11:00–15:00, nothing either side');
   const want = Number(saved.split('/')[2].split(',')[2]);
-  assert.match(await q('.hps'), new RegExp(`^${want}° 11:00–16:00$`));
+  await click('.hptoggle');
+  assert.equal(await q('.hps'), `${want}° · 11:00–16:00`, 'folded: briefly');
+  assert.equal(await ev(() => window.card.shadowRoot.querySelectorAll('.hpmini rect:not(.off)').length), 5);
+  await click('.hptoggle');
 
-  // Behind the bars, where the room is likely to be: warming before 11:00,
-  // held, then cooling after 16:00 to what it is set to now (21°).
+  // Over the bars, a line where the room is likely to be: warming before
+  // 11:00, held, then drifting down towards where it settles (about 14.5°).
   const likely = await ev(() => [...window.card.shadowRoot.querySelectorAll('.hrow:not(.hscale) .hbar b')].map((b) => b.textContent));
-  const ghost = await ev(() => [...window.card.shadowRoot.querySelectorAll('.hrow:not(.hscale) .hbar u')].map((u) => parseFloat(u.style.width)));
-  console.log('likely:', likely.slice(0, 12).join(' '));
+  const num = (t) => parseFloat(t.replace('~', ''));
+  console.log('likely:', likely.slice(0, 14).join(' '));
   assert.ok(likely[0].startsWith('~') && likely[1].startsWith('~') && !likely[2].startsWith('~'));
-  assert.ok(ghost[2] > ghost[0], 'warming before 11:00');
-  assert.ok(ghost[8] < ghost[7] && ghost[9] === ghost[8] && likely[8] === '~21°', 'cooling after, then kept at 21°');
+  assert.ok(num(likely[1]) > num(likely[0]), 'warming before 11:00');
+  assert.ok(num(likely[8]) < want && num(likely[10]) < num(likely[8]) && num(likely[13]) > 14, 'drifting down after, not to the outdoors');
+  const pts = await ev(() => window.card.shadowRoot.querySelector('.hline path').getAttribute('d').split('C').length);
+  assert.equal(pts, 24, 'a smooth line through the 24 hours');
 
   // Prices: a bar of their own beside each hour of today, on a scale.
   const pr = await ev(() => [...window.card.shadowRoot.querySelectorAll('.hrow:not(.hscale) .hpr')].map((p) => !!p.querySelector('s')));

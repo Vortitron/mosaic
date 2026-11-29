@@ -59,7 +59,10 @@ export function makeFakeHass(onUpdate, { agent = 'anthropic' } = {}) {
   add('camera.front_door', 'idle', { friendly_name: 'Front Door Camera', entity_picture: '/tools/harness/cam.svg?token=y' }, 'hallway');
   add('sensor.tv_plug_power', '4.2', { friendly_name: 'TV Plug Power', device_class: 'power', unit_of_measurement: 'W' }, 'living_room');
   add('sensor.desk_plug_power', '86', { friendly_name: 'Desk Plug Power', device_class: 'power', unit_of_measurement: 'W' }, 'office');
-  add('sensor.heat_pump_power', '0.9', { friendly_name: 'Heat Pump Power', device_class: 'power', unit_of_measurement: 'kW' }, 'hallway');
+  add('sensor.heat_pump_power', '0.9', { friendly_name: 'Heat Pump Power', device_class: 'power', unit_of_measurement: 'kW', state_class: 'measurement' }, 'hallway');
+  // Ten days of the hallway's history to learn it from (see thermalHistory).
+  add('sensor.hallway_temperature', '20.5', { friendly_name: 'Hallway Temperature', device_class: 'temperature', unit_of_measurement: '°C', state_class: 'measurement' }, 'hallway');
+  add('sensor.outdoor_temperature', '-1.5', { friendly_name: 'Outdoor Temperature', device_class: 'temperature', unit_of_measurement: '°C', state_class: 'measurement' }, null);
   add('sensor.grid_power', '1.9', { friendly_name: 'Grid Power', device_class: 'power', unit_of_measurement: 'kW' }, 'comms');
   add('scene.movie', 'scening', { friendly_name: 'Movie Night' }, 'living_room');
   add('vacuum.robot', 'docked', { friendly_name: 'Robot Vacuum' }, null);
@@ -181,10 +184,32 @@ export function makeFakeHass(onUpdate, { agent = 'anthropic' } = {}) {
     if (!dayOff && h === hourNow) v *= new Date().getMinutes() / 60;
     return { start: at(dayOff, h).getTime(), end: at(dayOff, h + 1).getTime(), change: Math.round(v * 1000) / 1000 };
   });
+  // A made-up hallway (heat-loss k 0.25/h, settling at 15 + 0.3 × outdoor,
+  // 2.5°/h at full power, heated 06–08 and 16–22) over ten days, hourly.
+  const thermalHistory = (() => {
+    const rows = { 'sensor.hallway_temperature': [], 'sensor.outdoor_temperature': [], 'sensor.heat_pump_power': [] };
+    const h0 = Math.floor(Date.now() / 3600e3) - 240;
+    let T = 18;
+    for (let h = h0; h < h0 + 240; h++) {
+      const hod = new Date(h * 3600e3).getHours();
+      const o = -1 - 4 * Math.cos(((hod - 3) / 24) * 2 * Math.PI);
+      const H = (hod >= 6 && hod < 8) || (hod >= 16 && hod < 22) ? 1 : 0;
+      const start = h * 3600e3;
+      rows['sensor.hallway_temperature'].push({ start, end: start + 3600e3, mean: Math.round(T * 100) / 100 });
+      rows['sensor.outdoor_temperature'].push({ start, end: start + 3600e3, mean: Math.round(o * 100) / 100 });
+      rows['sensor.heat_pump_power'].push({ start, end: start + 3600e3, mean: H * 1.8 + 0.02 });
+      for (let k = 0; k < 10; k++) T += (-0.25 * (T - (15 + 0.3 * o)) + 2.5 * H) / 10;
+    }
+    return rows;
+  })();
   const statsFor = (msg) => {
     const out = {};
     const from = new Date(msg.start_time).getTime();
     for (const id of msg.statistic_ids) {
+      if (msg.period === 'hour' && thermalHistory[id]) {
+        out[id] = thermalHistory[id].filter((r) => r.start >= from);
+        continue;
+      }
       if (msg.period === '5minute') {
         if (id !== 'sensor.grid_power') continue;
         out[id] = [];
