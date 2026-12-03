@@ -166,7 +166,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .settrow .grip { flex: 0 0 auto; width: 36px; align-self: stretch; display: grid; place-items: center; touch-action: none; cursor: grab; }
 .settrow .grip svg { width: 22px; height: 22px; fill: var(--fg2); }
 .settrow .rname { flex: 1 1 auto; min-width: 0; }
-.settrow .eid { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; padding: 2px 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; color: var(--accent); }
+.settrow .eid { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; padding: 2px 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; color: var(--accent2); }
 .settrow.dim .rname > span { color: var(--fg2); text-decoration: line-through; }
 .settrow .eye { flex: 0 0 auto; width: 44px; height: 44px; display: grid; place-items: center; }
 .settrow .eye svg { width: 22px; height: 22px; fill: var(--fg2); }
@@ -181,6 +181,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .desk.hascog .hub { margin-right: 60px; }
 .editing .hubcog { visibility: hidden; }
 .tabsett { position: absolute; inset: 0; z-index: 5; overflow-y: auto; overscroll-behavior-y: contain; background: var(--bg); padding: 4px var(--pad) 24px; animation: drop 220ms cubic-bezier(.1,.9,.2,1); }
+.tabsett > * { max-width: 640px; }
+.desk .tabsett { padding: 8px 16px 32px; }
 .tshead { display: flex; align-items: center; gap: 12px; margin: 6px 0 4px; }
 .tshead > span { flex: 1 1 auto; font-size: 20px; font-weight: 300; }
 .tsfields { max-width: 520px; }

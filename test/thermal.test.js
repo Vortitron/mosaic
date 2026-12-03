@@ -5,7 +5,7 @@ import { fitRoom, restAt } from '../src/thermal-model.js';
 // Ten days of a made-up hall: k 0.3/h (τ 3.3 h), settling at 12 + 0.25 ×
 // outdoor, 3°/h at full power, heated 17:00–21:00 each day, the outdoors
 // swinging −5 to +3 over the day.
-function hall({ withPower = true } = {}) {
+function hall({ withPower = true, base = 0 } = {}) {
   const k = 0.3; const a = 12; const b = 0.25; const r = 3;
   const t0 = Date.UTC(2026, 10, 18) ;
   const temp = []; const out = []; const heat = [];
@@ -13,11 +13,13 @@ function hall({ withPower = true } = {}) {
   for (let h = 0; h < 240; h++) {
     const hod = h % 24;
     const o = -1 - 4 * Math.cos(((hod - 3) / 24) * 2 * Math.PI);
-    const H = hod >= 17 && hod < 21 ? 1 : 0;
+    // `base`: heating that never goes quite off: a heat pump ticking over,
+    // turning itself up a little to hold the room at 13°.
+    const H = hod >= 17 && hod < 21 ? 1 : base ? Math.min(0.25, Math.max(base, base + 0.6 * (13 - T))) : 0;
     const start = t0 + h * 3600e3;
     temp.push({ start, mean: T });
     out.push({ start, mean: o });
-    heat.push({ start, mean: H * 2000 + 15 });
+    heat.push({ start, mean: H * 2000 + (base ? 0 : 15) });
     // Ten small steps through the hour.
     for (let s = 0; s < 10; s++) T += (-k * (T - (a + b * o)) + r * H) / 10;
   }
@@ -31,6 +33,15 @@ test('learnt from a room with its heating power', () => {
   assert.ok(Math.abs(f.rate - 3) < 0.5, `rate ${f.rate}`);
   assert.ok(Math.abs(restAt(f, 0) - 12) < 1, `rest at 0° ${restAt(f, 0)}`);
   assert.ok(f.b >= 0 && f.b <= 1);
+});
+
+test('learnt from a room whose heating never goes off, not fooled by its quietest hours', () => {
+  // Ticking over at 5% it adds 0.15°/h, so the room settles a little higher.
+  const f = fitRoom(hall({ base: 0.05 }));
+  assert.equal(f.ok, true);
+  assert.ok(Math.abs(f.k - 0.3) < 0.08, `k ${f.k}`);
+  assert.ok(Math.abs(restAt(f, 0) - 12.5) < 1.2, `rest at 0° ${restAt(f, 0)}`);
+  assert.ok(f.b < 0.9, `b ${f.b}`);
 });
 
 test('learnt from the temperatures alone', () => {

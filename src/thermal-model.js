@@ -106,7 +106,11 @@ export function fitRoom({ temp, out = null, heat = null }) {
     // The hours it fell.
     steps.filter(free),
   ];
-  const lossFrom = (falling) => {
+  // A resting temperature that follows the outdoors more than one for one
+  // is no room: the hours chosen were held as well as left (a heat pump
+  // ticking over, turning itself up on the cold ones), so the next choice
+  // is tried; only the last one's answer is kept within bounds.
+  const lossFrom = (falling, last) => {
     if (falling.length < 8 || !falling.some((s) => s.dT <= -0.1)) return null;
     // The falls tend to come at the same time of day (after an evening's
     // warmth), so the outdoors may barely differ between them: then only a
@@ -121,12 +125,13 @@ export function fitRoom({ temp, out = null, heat = null }) {
     let bb = withOut ? c[2] / kk : 0;
     let aa = c[0] / kk;
     if (!Number.isFinite(bb) || bb < 0 || bb > 1) {
+      if (!last && withOut) return null;
       bb = clamp(Number.isFinite(bb) ? bb : 0, 0, 1);
       aa = median(falling.map((s) => s.T + s.dT / kk - bb * s.o));
     }
     return { k: kk, a: aa, b: bb, withOut };
   };
-  const loss = choices.reduce((got, set) => got || lossFrom(set), null);
+  const loss = choices.reduce((got, set, i) => got || lossFrom(set, i === choices.length - 1), null);
   if (!loss) return { ok: false, hours: steps.length, floor };
   const { k, withOut } = loss;
   let { a, b } = loss;
