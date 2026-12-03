@@ -70,6 +70,7 @@ const URL = (process.env.URL || 'http://127.0.0.1:18766/tools/harness/') + '?bar
   console.log('partial:', partial);
   assert.ok(partial.includes(`${new Date().getFullYear() - 1} (nov–dec) 3500 kWh`), 'last year by its months');
   assert.ok(!/by now/.test(partial), 'nothing to set this year against');
+  assert.ok((await ev(() => window.card.shadowRoot.querySelector('[data-tile="days"] .eslot').dataset.tip)).match(/^jan \d+ · [\d.]+ kWh$/), 'no last January to name');
   await ev((k) => { window.card._energyMonths = k; }, kept);
   await ev(() => window.card.shadowRoot.querySelector('[data-erange="years"]').click());
   await page.waitForTimeout(800);

@@ -509,7 +509,7 @@ export const energyMethods = {
     const last = MONTHS.map((_, i) => get(m.kwh, y - 1, i));
     const hasLast = last.some((v) => v > 0);
     const money = (v) => (m.cost ? ` · ${v.toFixed(0)} ${m.unit}` : '');
-    const tips = MONTHS.map((name, i) => `${name} ${y} · ${i <= at ? kwhText(values[i]) : '–'}${i <= at ? money(get(m.cost, y, i)) : ''}${hasLast ? ` · ${name} ${y - 1} ${kwhText(last[i])}` : ''}`);
+    const tips = MONTHS.map((name, i) => `${name} ${y} · ${i <= at ? kwhText(values[i]) : '–'}${i <= at ? money(get(m.cost, y, i)) : ''}${last[i] > 0 ? ` · ${name} ${y - 1} ${kwhText(last[i])}` : ''}`);
     const sum = (list) => list.reduce((t, v) => t + v, 0);
     const thisYear = sum(values);
     // Last year up to the same day: its whole months before this one, and as
