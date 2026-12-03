@@ -171,6 +171,31 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .settrow .eye { flex: 0 0 auto; width: 44px; height: 44px; display: grid; place-items: center; }
 .settrow .eye svg { width: 22px; height: 22px; fill: var(--fg2); }
 .settrow .eye.on svg { fill: var(--fg); }
+.eidmore { display: block; font-size: 12px; color: var(--fg2); }
+.hubcog { position: absolute; z-index: 4; top: 2px; right: 4px; width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid transparent; }
+.desk .hubcog { top: 10px; right: 10px; }
+.hubcog svg { width: 22px; height: 22px; fill: var(--fg2); }
+.hubcog.on { border-color: var(--line); }
+.hubcog.on svg { fill: var(--accent); }
+.hascog .hub { margin-right: 48px; }
+.desk.hascog .hub { margin-right: 60px; }
+.editing .hubcog { visibility: hidden; }
+.tabsett { position: absolute; inset: 0; z-index: 5; overflow-y: auto; overscroll-behavior-y: contain; background: var(--bg); padding: 4px var(--pad) 24px; animation: drop 220ms cubic-bezier(.1,.9,.2,1); }
+.tshead { display: flex; align-items: center; gap: 12px; margin: 6px 0 4px; }
+.tshead > span { flex: 1 1 auto; font-size: 20px; font-weight: 300; }
+.tsfields { max-width: 520px; }
+.tsids { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: -4px 0 8px; }
+.tsids .eid { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; color: var(--accent2); padding: 6px 0; }
+.tsnote { margin-top: 14px; font-size: 14px; color: var(--fg2); }
+.tid { display: none; position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; padding: 3px 6px; background: rgba(0,0,0,.86); color: #fff; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.editing .tid { display: block; }
+.editing .tile.sel .tid { right: 22px; }
+.box.pick { display: flex; flex-direction: column; max-height: min(80vh, 640px); }
+.box.pick .search { margin: 0 0 8px; }
+.picklist { overflow-y: auto; min-height: 0; }
+.picklist .row { width: 100%; text-align: left; }
+.picklist .row.on .rname > span { color: var(--accent2); }
+.picklist small { display: block; font-size: 12px; color: var(--fg2); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .settrow.dragging { background: color-mix(in srgb, var(--accent) 18%, transparent) !important; outline: 1px solid var(--accent); }
 .pivots { flex: 0 0 auto; display: flex; gap: 22px; padding: 6px var(--pad) 8px; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
 .pivots::-webkit-scrollbar { display: none; }

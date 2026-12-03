@@ -8,6 +8,7 @@ import {
   agenda, calendarsOf, canCreate, canDelete, colourOf, dayKey, dayLabel, dayStart, eventOf, eventsOn,
   MONTHS, monthGrid, monthRange, newEvent, timeOn,
 } from './calendar-model.js';
+import { arrange } from './pagesettings.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const SHOWN_KEY = 'mosaic.calshown';
@@ -16,11 +17,17 @@ const FRESH_MS = 5 * 60000;
 const DAY_LETTERS = ['m', 't', 'w', 't', 'f', 's', 's'];
 
 export const calendarMethods = {
+  // The home's calendars in the dashboard's order, those it hides left out
+  // (unless `all`, for settings mode).
+  _calAll(all = false) {
+    return arrange(calendarsOf(this._hass), this._config.calendar, all);
+  },
+
   // Which calendars show: the viewer's own choice, else the ones the date
   // tile was given (a home subscribed to every holiday calendar going wants
   // its own first), else all of them.
   _calShown() {
-    const all = calendarsOf(this._hass);
+    const all = this._calAll();
     if (this._calShownSet) return new Set([...this._calShownSet].filter((id) => all.includes(id)));
     let ids = null;
     try {
@@ -158,10 +165,11 @@ export const calendarMethods = {
     const name = (id) => (hass.states[id] && hass.states[id].attributes.friendly_name) || id;
     for (const b of app.querySelectorAll('[data-cp]')) b.classList.toggle('on', b.dataset.cp === c.pivot);
     for (const p of app.querySelectorAll('[data-cpage]')) p.hidden = p.dataset.cpage !== c.pivot;
-    app.querySelector('[data-calnew]').hidden = ![...shown].some((id) => canCreate(hass, id)) && !calendarsOf(hass).some((id) => canCreate(hass, id));
+    app.querySelector('[data-calnew]').hidden = ![...shown].some((id) => canCreate(hass, id)) && !this._calAll().some((id) => canCreate(hass, id));
     // The ones showing first: a home with seventeen calendars (holidays of
-    // four countries) wants its own at hand.
-    const ordered = [...calendarsOf(hass)].sort((a, b) => (shown.has(b) - shown.has(a)) || name(a).localeCompare(name(b)));
+    // four countries) wants its own at hand. In the dashboard's order, if
+    // it has one (settings mode).
+    const ordered = (this._config.calendar && (this._config.calendar.order || []).length) ? this._calAll() : this._calAll().sort((a, b) => (shown.has(b) - shown.has(a)) || name(a).localeCompare(name(b)));
     const chips = ordered.map((id) => `<button class="calchip${shown.has(id) ? ' on' : ''}" data-calchip="${esc(id)}" aria-pressed="${shown.has(id)}" title="${esc(name(id))}" style="--cal:${colourOf(hass, id)}"><i></i><span>${esc(name(id))}</span></button>`).join('');
     const put = (sel, html) => {
       const el = app.querySelector(sel);
@@ -270,7 +278,7 @@ export const calendarMethods = {
   _calNew(day) {
     const hass = this._hass;
     const shown = this._calShown();
-    const writable = calendarsOf(hass).filter((id) => canCreate(hass, id)).sort((a, b) => shown.has(b) - shown.has(a));
+    const writable = this._calAll().filter((id) => canCreate(hass, id)).sort((a, b) => shown.has(b) - shown.has(a));
     if (!writable.length) return this._toast('None of these calendars takes new events from Home Assistant.');
     const name = (id) => (hass.states[id] && hass.states[id].attributes.friendly_name) || id;
     const hour = new Date().getHours();

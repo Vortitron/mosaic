@@ -80,9 +80,12 @@ export const pageSettingsMethods = {
 
   // A row as settings mode shows it: a handle, the name and its entity id,
   // and whether it shows on the page.
-  _settRow(id, name, hidden) {
+  // A part of a page that isn't one entity (an energy tile) shows the ids
+  // it reads, a few at most.
+  _settRow(id, name, hidden, ids = [id]) {
+    const more = ids.length > 3 ? `<small class="eidmore">and ${ids.length - 3} more</small>` : '';
     return `<div class="row settrow${hidden ? ' dim' : ''}" data-entity="${esc(id)}"><span class="grip" aria-label="drag to move">${svg(mdiDragVertical)}</span>`
-      + `<span class="rname"><span>${esc(name)}</span><button class="eid" data-copy="${esc(id)}" aria-label="copy ${esc(id)}">${esc(id)}</button></span>`
+      + `<span class="rname"><span>${esc(name)}</span>${ids.slice(0, 3).map((x) => `<button class="eid" data-copy="${esc(x)}" aria-label="copy ${esc(x)}">${esc(x)}</button>`).join('')}${more}</span>`
       + `<button class="eye${hidden ? '' : ' on'}" aria-pressed="${!hidden}" aria-label="${hidden ? 'hidden here: show it' : 'shown here: hide it'}" data-shown="${esc(id)}">${svg(hidden ? mdiEyeOff : mdiEye)}</button></div>`;
   },
 
@@ -106,7 +109,8 @@ export const pageSettingsMethods = {
   },
 
   // A click in settings mode: copy an id, show or hide a row. True if done.
-  async _settClick(e) {
+  // `flip` saves a row shown or hidden (an app page's by default).
+  async _settClick(e, flip = null) {
     const copy = e.target.closest('[data-copy]');
     if (copy) {
       this._copy(copy.dataset.copy);
@@ -114,9 +118,13 @@ export const pageSettingsMethods = {
     }
     const shown = e.target.closest('[data-shown]');
     if (shown) {
+      const id = shown.dataset.shown;
+      if (flip) {
+        flip(id);
+        return true;
+      }
       const o = this._overlay;
       const hide = new Set(this._pageConf(o).hide || []);
-      const id = shown.dataset.shown;
       if (hide.has(id)) hide.delete(id);
       else hide.add(id);
       if (await this._savePageConf(o, { hide: [...hide] })) this._renderApp();
@@ -127,13 +135,16 @@ export const pageSettingsMethods = {
 
   // Dragging a row by its handle: it moves with the finger, the others make
   // way, and the new order is saved when it is let go.
-  _settDown(e, page) {
+  // `moved` is given the rows' new order (an app page's is saved by default).
+  _settDown(e, page, moved = null) {
     const grip = e.target.closest('.grip');
-    if (!grip || !this._settOn()) return;
+    if (!grip || (!moved && !this._settOn())) return;
     const row = grip.closest('.row');
     e.preventDefault();
+    // Held by the list, not the handle: the row is taken out and put back
+    // as it moves, which would let go of a pointer held by its handle.
     try {
-      grip.setPointerCapture(e.pointerId);
+      page.setPointerCapture(e.pointerId);
     } catch (err) {
       /* a synthetic pointer */
     }
@@ -149,10 +160,14 @@ export const pageSettingsMethods = {
       } else if (rows.length && rows[rows.length - 1].nextElementSibling !== row) rows[rows.length - 1].after(row);
     };
     const up = async () => {
-      grip.removeEventListener('pointermove', move);
-      grip.removeEventListener('pointerup', up);
-      grip.removeEventListener('pointercancel', up);
+      page.removeEventListener('pointermove', move);
+      page.removeEventListener('pointerup', up);
+      page.removeEventListener('pointercancel', up);
       row.classList.remove('dragging');
+      if (moved) {
+        moved([...page.querySelectorAll('.row.settrow')].map((r) => r.dataset.entity));
+        return;
+      }
       const o = this._overlay;
       const parts = this._appParts(o, true);
       const shown = [...page.querySelectorAll('.row.settrow')].map((r) => r.dataset.entity);
@@ -161,8 +176,8 @@ export const pageSettingsMethods = {
       page.dataset.html = '';
       if (await this._savePageConf(o, { order })) this._renderApp();
     };
-    grip.addEventListener('pointermove', move);
-    grip.addEventListener('pointerup', up);
-    grip.addEventListener('pointercancel', up);
+    page.addEventListener('pointermove', move);
+    page.addEventListener('pointerup', up);
+    page.addEventListener('pointercancel', up);
   },
 };

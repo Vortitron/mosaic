@@ -9,6 +9,7 @@
 import { cheapest, counterInput, deviceTree, energyCheck, energyNow, energySources, kwhText, meterPower, priceSeries, repointDevice, statHours, statTotal, swapDevice, wattsText, withDevice } from './power.js';
 import { areaOf, nameOf } from './model.js';
 import { gaugeSvg } from './gauge.js';
+import { arrange } from './pagesettings.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const num = (v) => (v === null || v === undefined || v === '' || isNaN(Number(v)) ? null : Number(v));
@@ -79,6 +80,8 @@ export const energyMethods = {
     if (!pane.querySelector('.etiles')) {
       pane.innerHTML = '<div class="etiles"></div><div class="etip" role="tooltip" hidden></div>';
       pane.addEventListener('click', (e) => this._energyClick(e));
+      // Holding a tile (an admin) is settings mode for the tab.
+      if (this._canEdit()) this._wireHold(pane, '.etile', () => this._tabSettOn('energy') || this._tabSettToggle(true));
       // One tooltip for every chart: whatever is under the pointer says what it is.
       const tip = pane.querySelector('.etip');
       const show = (e) => {
@@ -180,6 +183,14 @@ export const energyMethods = {
     box.style.setProperty('--eunit', `${Math.floor((inner - gap * (cols - 1)) / cols)}px`);
   },
 
+  // The tiles there is something for, [key, html], in the dashboard's order,
+  // those it hides left out (unless `all`, for settings mode).
+  _energyTiles(all = false) {
+    const tiles = [this._etNow(), this._etPower(), this._etPriceDial(), this._etPrices(), this._etToday(), this._etHours(), this._etDays(), this._etRooms(), this._etDevices(), this._etCheck()].filter(Boolean);
+    const by = new Map(tiles.map((t) => [/data-tile="([^"]+)"/.exec(t)[1], t]));
+    return arrange([...by.keys()], this._config.energy, all).map((key) => [key, by.get(key)]);
+  },
+
   // Draw the tiles; each keeps its html, so a reading moving redraws only its tile.
   _energyRefresh() {
     const pane = this.shadowRoot.querySelector('.tabpane.energy');
@@ -187,8 +198,9 @@ export const energyMethods = {
     if (!box) return;
     this._energySize();
     if (this._energyStatsAt && Date.now() - this._energyStatsAt > STATS_EVERY) this._energyStats();
-    const tiles = [this._etNow(), this._etPower(), this._etPriceDial(), this._etPrices(), this._etToday(), this._etHours(), this._etDays(), this._etRooms(), this._etDevices(), this._etCheck()].filter(Boolean);
-    const keys = tiles.map((t) => /data-tile="([^"]+)"/.exec(t)[1]).join(',');
+    const shown = this._energyTiles();
+    const tiles = shown.map(([, html]) => html);
+    const keys = shown.map(([key]) => key).join(',');
     // Each tile is compared with the html it was drawn from, never with its
     // outerHTML: the browser writes some of it back differently (an
     // apostrophe, a '>' in a tooltip, an SVG path), so that never matched

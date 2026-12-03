@@ -172,6 +172,8 @@ export const clockMethods = {
         <button class="clkexit" data-clkexit="" aria-label="leave full screen">&#x2715;</button>
       </div>`;
       pane.addEventListener('click', (e) => this._clockClick(e));
+      // Holding the face (an admin) is settings mode for the tab.
+      if (this._canEdit()) this._wireHold(pane, '.clockdial', () => this._tabSettOn('clock') || this._tabSettToggle(true));
       const app = pane.querySelector('.app.clock');
       app.addEventListener('fullscreenchange', () => this._clockFullChanged());
     }

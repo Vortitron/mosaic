@@ -52,8 +52,9 @@ import { clockMethods } from './clock.js';
 import { uiFromHash, uiToHash } from './url.js';
 import { heatPlanMethods } from './heatplan.js';
 import { arrange, pageSettingsMethods } from './pagesettings.js';
+import { tabSettingsMethods } from './tabsettings.js';
 
-const VERSION = '0.7.1-beta.26';
+const VERSION = '0.7.1-beta.27';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const ON = ['on', 'open', 'opening', 'unlocked', 'playing', 'home', 'heat', 'cool', 'heat_cool', 'auto', 'cleaning'];
@@ -391,7 +392,7 @@ class MosaicStart extends HTMLElement {
     const pane = root.querySelector('.tabpane.on');
     if (pane) {
       keep('pane', pane);
-      const scrollers = [...pane.querySelectorAll('.page, .ppage, .app.clock, .app.calendar, .elist')];
+      const scrollers = [...pane.querySelectorAll('.page, .ppage, .app.clock, .app.calendar, .elist, .tabsett')];
       scrollers.forEach((el, i) => keep(`pane${i}`, el));
     }
     return { tab: this._tab || 'start', app, scroll, cog: this._hpCog || null, sett: this._sett || null, settingsPivot: this._tab === 'settings' ? this._settingsPivot || null : null };
@@ -419,7 +420,7 @@ class MosaicStart extends HTMLElement {
       const pane = root.querySelector('.tabpane.on');
       if (pane) {
         if (scroll.pane !== undefined) pane.scrollTop = scroll.pane;
-        [...pane.querySelectorAll('.page, .ppage, .app.clock, .app.calendar, .elist')].forEach((el, i) => {
+        [...pane.querySelectorAll('.page, .ppage, .app.clock, .app.calendar, .elist, .tabsett')].forEach((el, i) => {
           if (scroll[`pane${i}`] !== undefined) el.scrollTop = scroll[`pane${i}`];
         });
       }
@@ -586,6 +587,7 @@ class MosaicStart extends HTMLElement {
       hub.innerHTML = html;
     }
     this.shadowRoot.querySelector('.root').classList.toggle('hubbed', tabs.length > 1);
+    this._hubCog();
   }
 
   // Show a tab. Tapping the one that is showing goes back to its start
@@ -596,6 +598,8 @@ class MosaicStart extends HTMLElement {
     if (tab !== 'start' && !this._tabs().includes(tab)) return;
     const again = this._tab === tab;
     this._tab = tab;
+    // Settings mode is the tab's own: another tab shows as it is.
+    if (this._sett && this._sett.startsWith('tab:') && !this._tabSettOn(tab)) this._sett = null;
     for (const p of root.querySelectorAll('.tabpane')) p.classList.toggle('on', p.classList.contains(tab));
     for (const b of root.querySelectorAll('.hub button')) {
       b.classList.toggle('on', b.dataset.tab === tab);
@@ -629,6 +633,7 @@ class MosaicStart extends HTMLElement {
       if (!root.querySelector('.tabpane.settings .app.settings')) this._buildSettings(pivot || 'attention');
       else if (pivot || again) this._showSettingsPivot(pivot || 'attention');
     }
+    this._fillTabSett();
     this._syncUrl();
   }
 
@@ -651,7 +656,9 @@ class MosaicStart extends HTMLElement {
         .map((spec, ti) => {
           const size = ['small', 'medium', 'wide', 'large'].includes(spec.size) ? spec.size : 'medium';
           const key = `${gi}.${ti}`;
-          return `<div class="tile ${size}${key === sel ? ' sel' : ''}" role="button" tabindex="0" data-key="${key}"><div class="faces"></div><div class="label"></div><div class="badge"></div>${handles}</div>`;
+          // While customising, what each tile shows, by id: tap to copy or change it.
+          const tid = this._edit && this._tileId(spec) ? `<button class="tid" data-tid="" aria-label="${esc(this._tileId(spec))}: copy or change">${esc(this._tileId(spec))}</button>` : '';
+          return `<div class="tile ${size}${key === sel ? ' sel' : ''}" role="button" tabindex="0" data-key="${key}"><div class="faces"></div><div class="label"></div><div class="badge"></div>${handles}${tid}</div>`;
         })
         .join('')}</div></section>`)
       .join('') + (this._edit ? '<button class="addgroup">+ group</button>' : '');
@@ -675,7 +682,10 @@ class MosaicStart extends HTMLElement {
       if (!el || e.target.closest('button')) return;
       start = [e.clientX, e.clientY];
       timer = setTimeout(() => {
+        // The click the release makes is the hold's, not a tap; one that
+        // never comes (released over something else) mustn't eat the next.
         this._suppressClick = true;
+        this.shadowRoot.addEventListener('pointerdown', () => { this._suppressClick = false; }, { once: true, capture: true });
         onHold(el);
       }, 550);
     });
@@ -1015,7 +1025,7 @@ class MosaicStart extends HTMLElement {
       dragging = false;
       start = [e.clientX, e.clientY];
       if (this._edit) {
-        if (e.target.closest('.ebtn')) return;
+        if (e.target.closest('.ebtn, .tid')) return;
         e.preventDefault(); // no text selection while dragging with a mouse
         if (this._edit.sel !== el.dataset.key) {
           this._edit.sel = el.dataset.key;
@@ -1063,6 +1073,7 @@ class MosaicStart extends HTMLElement {
         // A drag never starts on a handle, so a click on one is always meant.
         const b = e.target.closest('.ebtn');
         if (b) this._editAction(b.dataset.edit, el.dataset.key);
+        else if (e.target.closest('.tid')) this._tileIdMenu(el.dataset.key);
         return;
       }
       if (held) return;
@@ -1217,12 +1228,14 @@ class MosaicStart extends HTMLElement {
     this._goTab('start');
     this.shadowRoot.querySelector('.root').classList.add('editing');
     this._fillGroups();
+    this._hubCog();
   }
 
   _endEdit() {
     this._edit = null;
     this.shadowRoot.querySelector('.root').classList.remove('editing');
     this._fillGroups();
+    this._hubCog();
   }
 
   async _finishEdit(mode) {
@@ -2027,7 +2040,7 @@ class MosaicStart extends HTMLElement {
   }
 }
 
-Object.assign(MosaicStart.prototype, settingsMethods, artMethods, planEditMethods, calendarMethods, energyMethods, clockMethods, heatPlanMethods, pageSettingsMethods);
+Object.assign(MosaicStart.prototype, settingsMethods, artMethods, planEditMethods, calendarMethods, energyMethods, clockMethods, heatPlanMethods, pageSettingsMethods, tabSettingsMethods);
 
 class MosaicStrategy extends HTMLElement {
   // The same settings for a whole Mosaic dashboard ("Edit dashboard").
