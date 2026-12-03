@@ -13,12 +13,12 @@ A live-tile Start screen for Home Assistant, after Windows Phone 10.
 <p>
 <img src="docs/claude.jpg" width="190" alt="Asking Claude what is left on downstairs">
 <img src="docs/customise.jpg" width="190" alt="Customising Start: a tile resized, with its unpin and resize handles">
-<img src="docs/energy-phone.jpg" width="190" alt="The energy tab on a phone: dials for the power drawn from the grid now and today's price, the last 24 hours of power, the spot price by hour, today's use and cost, and the check tile">
+<img src="docs/energy-phone.jpg" width="190" alt="The energy tab on a phone: dials for the power drawn from the grid now (with the sun's and the battery's under it) and today's price, the last 24 hours of power, the spot price by hour, today's use and cost, and what the sun made today">
 <img src="docs/check.jpg" width="190" alt="The energy check: a lamp whose plug was replaced, with the new plug in the same room offered to count it by, and an aquarium whose Integral counter can be pointed at its new plug">
 <img src="docs/clock-phone.jpg" width="190" alt="The clock tab on a phone, in the light theme, with the day ahead on: 13 to 24 inside the 1 to 12, the spot price and the temperature as coloured rings (the morning outside the rim, the afternoon inside), a wedge from the minute hand for the school run in 15 minutes, and under it the price now, the cheapest and dearest hours, and the coldest and warmest">
 </p>
 <img src="docs/people.jpg" width="780" alt="The house tab on a desktop: the floors stacked and tilted, showing who is where: a person with their picture, a set of keys, and a radar seeing someone in the office">
-<img src="docs/energy.jpg" width="780" alt="The energy tab on a desktop: dials for power now and the price now, the last 24 hours, the spot price, today against yesterday hour by hour, the last 30 days, rooms by power now and each device's use today">
+<img src="docs/energy.jpg" width="780" alt="The energy tab on a desktop, for a house with solar panels and a battery: dials for power now and the price now, the last 24 hours, the spot price, today's use, what the sun made and where it went, the battery 64% full and charging, today against yesterday hour by hour, this year by month with last year's months behind, rooms by power now and each device's use today">
 <img src="docs/clock.jpg" width="780" alt="The clock tab on a desktop: a dark face with roman numerals and the minutes numbered round the edge, the school run fifteen minutes off as a wedge from the minute hand, the time in digits and words, and countdowns beside it: a pasta timer, the dentist, and Christmas in 29 days, 30 sleeps">
 <img src="docs/calendar.jpg" width="780" alt="The calendar tab on a desktop: the agenda of the coming weeks beside the month, each calendar in its own colour">
 <img src="docs/settings.jpg" width="780" alt="Settings, device first: devices grouped by room, with a search and a button to add a helper">

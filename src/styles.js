@@ -714,6 +714,16 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .desk .etiles { padding: 16px 16px 40px; gap: 8px; }
 .etile { grid-column: span 2; grid-row: span 1; background: var(--accent); color: #fff; padding: 10px 12px; position: relative; overflow: hidden; display: flex; flex-direction: column; min-width: 0; animation: etileIn 400ms cubic-bezier(.1,.9,.2,1) both; }
 .etile.w4 { grid-column: span 4; }
+/* A small tile on a narrow phone: the big figure smaller, so the rest fits
+   (written .etile.w2 … to win over the plain rules further down). */
+.etile.w2 { container-type: inline-size; }
+@container (max-width: 160px) {
+  .etile.w2 .ebig { font-size: 30px; }
+  .etile.w2 .esunkey { font-size: 11px; gap: 0 8px; line-height: 1.25; }
+  .etile.w2 .esunbar { margin: 5px 0 4px; height: 8px; }
+  .etile.w2 .esub, .etile.w2 .ecap { font-size: 11px; line-height: 1.25; }
+  .etile.w2 h3 { font-size: 12px; }
+}
 .etile.h2 { grid-row: span 2; }
 .etile.h3 { grid-row: span 3; }
 .etile:nth-child(2) { animation-delay: 40ms; } .etile:nth-child(3) { animation-delay: 80ms; } .etile:nth-child(4) { animation-delay: 120ms; } .etile:nth-child(n+5) { animation-delay: 160ms; }
@@ -779,6 +789,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .esunkey { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12px; opacity: .92; flex: 0 0 auto; }
 .esunkey i { display: inline-block; width: 9px; height: 9px; margin-right: 4px; background: #fff; vertical-align: -1px; }
 .esunkey b { font-weight: 600; }
+.nowrap { white-space: nowrap; }
 .elist { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; margin-right: -6px; padding-right: 6px; }
 .etile .erow { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; width: 100%; text-align: left; padding: 5px 0 6px calc(var(--depth, 0) * 14px); font: inherit; color: #fff; }
 .etile button.erow { cursor: pointer; }

@@ -249,7 +249,7 @@ export const energyMethods = {
     const kw = top >= 2000;
     const [big, unit] = wattsText(Math.abs(w)).split(' ');
     const meters = now.grid.filter((g) => g.w !== null);
-    const sub = now.gridW === null ? 'in things Home Assistant measures' : now.gridW < 0 ? 'to the grid' : 'from the grid';
+    const sub = now.gridW === null ? 'measured use' : now.gridW < 0 ? 'to the grid' : 'from the grid';
     const dial = gaugeSvg({ value: Math.abs(w), range: [0, top], big, small: unit, ends: ['0', kw ? `${top / 1000} kW` : `${top} W`], label: `${big} ${unit} ${sub}` });
     const split = meters.length > 1 ? `<div class="esplit">${meters.map((g) => `<span>${esc(nameOf(hass, g.power).replace(/ ?(p1ib)? ?active power.*$/i, '') || g.power)} <b>${esc(wattsText(g.w))}</b></span>`).join('')}</div>` : '';
     const bw = energySources(this._energyPrefs).battery.map((b) => batteryWatts(hass, b)).filter((x) => x !== null);
@@ -361,7 +361,7 @@ export const energyMethods = {
     if (!f) return this._energyPrefs && energySources(this._energyPrefs).grid.length ? tile('today', 'w2 h2', 'today', `<div class="esub">${this._energyStatsAt ? 'no statistics yet' : 'reading…'}</div>`) : '';
     const [big, unit] = kwhText(f.used).split(' ');
     const vs = f.ySoFar > 0.05 ? Math.round(((f.used - f.ySoFar) / f.ySoFar) * 100) : null;
-    const trend = vs === null ? '' : `<span class="etrend ${vs > 0 ? 'up' : 'down'}">${vs > 0 ? '▲' : '▼'} ${Math.abs(vs)}% on yesterday by now</span>`;
+    const trend = vs === null ? '' : vs === 0 ? '<span class="etrend">the same as yesterday by now</span>' : `<span class="etrend ${vs > 0 ? 'up' : 'down'}">${vs > 0 ? '▲' : '▼'} ${Math.abs(vs)}% on yesterday by now</span>`;
     const cost = f.cost !== null ? `<div class="ebig ecost">${esc(f.cost.toFixed(2))}<small>${esc(f.costUnit)}</small></div>` : '';
     return tile('today', 'w2 h2', 'today', `<div class="ebig">${esc(big)}<small>${esc(unit)} from the grid</small></div>${cost}<div class="efill"></div>${trend}${f.sent > 0.005 ? `<div class="esub">${esc(kwhText(f.sent))} sent back</div>` : ''}`);
   },
@@ -385,8 +385,8 @@ export const energyMethods = {
       ? `<div class="esunbar">${parts.filter((x) => x.v > 0.005).map((x) => `<i class="${x.k}" style="flex:${x.v.toFixed(3)}" data-tip="${esc(`${x.name} · ${kwhText(x.v)}`)}"></i>`).join('')}</div>`
         + `<div class="esunkey">${parts.map((x) => `<span><i class="${x.k}"></i>${esc(x.name)} <b>${esc(short(x.v))}</b></span>`).join('')}</div>`
       : '';
-    const self = o.selfShare !== null ? `<div class="esub">${Math.round(o.selfShare * 100)}% self-sufficient today</div>` : '';
-    return tile('sun', 'w2 h2', 'sun today', `<div class="ebig">${esc(big)}<small>${esc(unit)} made</small></div>${split}<div class="efill"></div>${self}`);
+    const self = o.selfShare !== null ? `<div class="esub">${Math.round(o.selfShare * 100)}% self-sufficient</div>` : '';
+    return tile('sun', 'w2 h2', 'sun today', `<div class="ebig">${esc(big)}<small>${esc(unit)}</small></div>${split}<div class="efill"></div>${self}`);
   },
 
   // The battery: how full (from a percentage on its device), what it is
@@ -400,7 +400,7 @@ export const energyMethods = {
     const w = ws.length ? ws.reduce((t, x) => t + x, 0) : null;
     const doing = w === null ? '' : Math.abs(w) < 20 ? 'resting' : w > 0 ? `giving ${wattsText(w)}` : `charging ${wattsText(-w)}`;
     const o = this._energyTotals && ownEnergy(src, this._energyTotals);
-    const today = o ? `<div class="esub">in ${esc(kwhText(o.charged))} · out ${esc(kwhText(o.discharged))} today</div>` : '';
+    const today = o ? `<div class="esub"><span class="nowrap">today in ${esc(kwhText(o.charged).replace(' kWh', ''))}</span> · <span class="nowrap">out ${esc(kwhText(o.discharged))}</span></div>` : '';
     if (levels.length) {
       const pct = Math.round(levels.reduce((t, l) => t + l.pct, 0) / levels.length);
       const dial = gaugeSvg({ value: pct, range: [0, 100], big: String(pct), small: '%', ends: ['empty', 'full'], label: `${pct}% full${doing ? `, ${doing}` : ''}` });

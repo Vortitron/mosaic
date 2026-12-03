@@ -66,14 +66,17 @@ const ONLY = process.env.ONLY ? new Set(process.env.ONLY.split(',')) : null;
     await p.evaluate(() => { window.card.shadowRoot.querySelector('.page.start').scrollTop = 300; });
     await p.waitForTimeout(300);
   } });
-  // The energy tab, on a desktop and a phone, and its check.
-  const energy = async (p) => {
+  // The energy tab, on a desktop and a phone (a house with panels and a
+  // battery, at half past one), and its check.
+  const energy = async (p, range = null) => {
+    if (range) await p.evaluate((r) => localStorage.setItem('mosaic.erange', r), range);
     await p.evaluate(() => window.card._goTab('energy'));
     await p.waitForFunction(() => window.card.shadowRoot.querySelector('[data-tile="hours"] .eslot'));
     await p.waitForTimeout(1200);
   };
-  await shot('energy', { w: 1280, h: 1440, query: '&plan', act: energy });
-  await shot('energy-phone', { query: '&plan', act: energy });
+  const halfOne = new Date(2026, 10, 24, 13, 30);
+  await shot('energy', { w: 1280, h: 1440, at: halfOne, query: '&plan&solar', act: (p) => energy(p, 'months') });
+  await shot('energy-phone', { at: halfOne, query: '&plan&solar', act: energy });
   // The clock tab at quarter to nine, counting down to the school run.
   const clock = (prefs) => async (p) => {
     await p.evaluate((pr) => {

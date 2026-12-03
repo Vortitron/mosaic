@@ -161,7 +161,7 @@ if (!/\/$|\.html$/.test(location.pathname)) history.replaceState(null, '', `${lo
     calendars,
     energy: {
       energy_sources: [
-        { type: 'grid', stat_energy_from: 'sensor.grid_import_energy', stat_energy_to: 'sensor.grid_export_energy', entity_energy_price: 'sensor.nordpool_kwh_se3_sek', number_energy_price: null, stat_cost: null, cost_adjustment_day: 0 },
+        { type: 'grid', stat_energy_from: 'sensor.grid_import_energy', stat_energy_to: 'sensor.grid_export_energy', entity_energy_price: 'sensor.nordpool_kwh_se3_sek', number_energy_price: null, stat_cost: null, cost_adjustment_day: 0, stat_rate: 'sensor.grid_power' },
         { type: 'solar', stat_energy_from: 'sensor.solar_energy', stat_rate: 'sensor.solar_power', config_entry_solar_forecast: null },
         { type: 'battery', stat_energy_to: 'sensor.battery_in', stat_energy_from: 'sensor.battery_out', stat_rate: 'sensor.battery_power' },
       ],

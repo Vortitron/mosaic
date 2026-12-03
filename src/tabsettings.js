@@ -144,7 +144,8 @@ export const tabSettingsMethods = {
       const ids = { now: [...power, ...battery.filter((id) => /power|rate/.test(id))], power, pricenow: prices, prices, today: meters, sun: [...sun, ...meters], battery, hours: meters, days: meters, devices };
       return this._energyTiles(true).map(([key, html]) => {
         const title = /<h3>(.*?)<\/h3>/.exec(html);
-        const name = title ? title[1].replace(/&#39;/g, "'").replace(/&amp;/g, '&') : key;
+        // The history's heading follows its range; here it is one thing.
+        const name = key === 'days' ? 'history' : title ? title[1].replace(/&#39;/g, "'").replace(/&amp;/g, '&') : key;
         return [key, name, ids[key] || []];
       });
     }

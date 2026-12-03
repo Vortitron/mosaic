@@ -47,7 +47,7 @@ const BASE = process.env.URL || 'http://127.0.0.1:18766/tools/embed/';
   await page.waitForTimeout(2000);
   assert.match(await ev(() => window.card.shadowRoot.querySelector('.etile[data-tile="today"]').textContent), /kWh from the grid.*SEK/);
   const tileText = (k) => ev((k) => window.card.shadowRoot.querySelector(`.etile[data-tile="${k}"]`).innerText.replace(/\s+/g, ' '), k);
-  assert.match(await tileText('sun'), /kWh made .*self-sufficient today/);
+  assert.match(await tileText('sun'), /^sun today [\d.]+ kWh .*self-sufficient$/);
   assert.match(await tileText('battery'), /^battery 64 % .*charging 600 W/);
   await page.screenshot({ path: `${OUT}/embed-energy.png` });
   // The history by month: this year's months, last year's behind.
