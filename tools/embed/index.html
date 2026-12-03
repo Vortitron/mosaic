@@ -1,55 +1,268 @@
 <!doctype html>
 <!-- Mosaic with no Home Assistant: Home Assistant's embed.js (2026.11+)
-     mocks the backend in the page. A prototype for demos on housefly.vome.io
-     and in blog posts. Serve the repo (python3 -m http.server 18766) and open
-     /tools/embed/. -->
+     mocks the backend in the page, here a made-up house. Nothing is loaded
+     from another site until the visitor presses start, as the page says.
+     Locally: serve the repo (python3 -m http.server 18766), open
+     /tools/embed/ (it loads ../../dist/mosaic.js). Deployed: copy this page
+     and dist/mosaic.js into one folder (it loads ./mosaic.js first).
+     ?go starts it at once (tests). -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mosaic demo</title>
+<title>Mosaic live demo</title>
+<meta name="description" content="Mosaic, a live-tile Start screen for Home Assistant, running on a made-up house in your browser.">
 <style>
-  body { margin: 0; background: #000; color: #fff; font-family: system-ui, sans-serif; }
-  ha-embed-card { display: block; height: 100vh; }
+  :root { color-scheme: dark; --accent: #1ba1e2; }
+  html, body { margin: 0; height: 100%; background: #000; color: #fff; font-family: "Segoe UI", system-ui, sans-serif; }
+  ha-embed-card { display: block; height: 100vh; height: 100dvh; }
+  .gate { min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 24px 16px; box-sizing: border-box; }
+  .gate > div { max-width: 34em; }
+  .gate h1 { font-weight: 300; font-size: 2.6rem; margin: 0 0 .3em; letter-spacing: -.01em; }
+  .gate p { color: #ccc; line-height: 1.5; margin: 0 0 1em; }
+  .gate small { display: block; color: #999; line-height: 1.5; margin-top: 1.4em; }
+  .gate a { color: var(--accent); }
+  .gate button { font: inherit; font-size: 1.1rem; color: #fff; background: var(--accent); border: 0; padding: .7em 1.6em; cursor: pointer; }
+  .gate button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+  .gate button:disabled { opacity: .6; cursor: progress; }
+  .tiles { display: grid; grid-template-columns: repeat(4, 22px); gap: 4px; margin-bottom: 1.4em; }
+  .tiles i { height: 22px; background: var(--accent); }
+  .tiles i:nth-child(3n) { background: #339933; }
+  .tiles i:nth-child(4n+1) { background: #a200ff; }
+  .err { color: #ff8a80; }
+  [hidden] { display: none !important; }
 </style>
-<script type="module" src="https://demo.home-assistant.io/embed.js"></script>
-<script type="module" src="../../dist/mosaic.js"></script>
 </head>
 <body>
-<ha-embed-provider id="home" color-scheme="dark">
-<script type="text/yaml">
-areas:
-  - { area_id: kitchen, name: Kitchen }
-  - { area_id: living_room, name: Living Room }
-  - { area_id: bedroom, name: Bedroom }
-entities:
-  - entity_id: light.kitchen
-    state: "on"
-    area_id: kitchen
-    attributes: { friendly_name: Kitchen Light, brightness: 200, supported_color_modes: [brightness], color_mode: brightness }
-  - entity_id: light.sofa
-    state: "off"
-    area_id: living_room
-    attributes: { friendly_name: Sofa Lamp, supported_color_modes: [brightness] }
-  - entity_id: sensor.living_room_temperature
-    state: "20.5"
-    area_id: living_room
-    attributes: { friendly_name: Living Room Temperature, unit_of_measurement: "°C", device_class: temperature, state_class: measurement }
-  - entity_id: climate.bedroom
-    state: heat
-    area_id: bedroom
-    attributes: { friendly_name: Bedroom, current_temperature: 18.5, temperature: 20, min_temp: 7, max_temp: 30, hvac_modes: [off, heat], supported_features: 1 }
-  - entity_id: weather.home
-    state: partlycloudy
-    attributes: { friendly_name: Home, temperature: 4, supported_features: 3 }
-</script>
-</ha-embed-provider>
-<ha-embed-card provider="home">
+<section class="gate" id="gate">
+<div>
+  <div class="tiles" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <h1>Mosaic</h1>
+  <p>A live-tile Start screen for Home Assistant. This demo runs in your browser on a made-up house: switch the lights, open a room, look at the energy and the calendar. Nothing you do goes anywhere.</p>
+  <button type="button" id="go">Start the demo</button>
+  <p class="err" id="err" hidden></p>
+  <small>The demo runs on Home Assistant's own demo code, loaded from demo.home-assistant.io when you press start. Until then this page loads nothing from anywhere else.<br>
+  On a real Home Assistant: <a href="https://housefly.vome.io/mosaic">the demo home</a> · <a href="https://github.com/Vortitron/mosaic">Mosaic on GitHub</a></small>
+</div>
+</section>
+<ha-embed-provider id="home" color-scheme="dark" hidden></ha-embed-provider>
+<ha-embed-card provider="home" hidden>
 <script type="text/yaml">
 type: custom:mosaic-start
 settings: false     # the embed's user is an admin, but nothing can be saved
 editable: false
 </script>
 </ha-embed-card>
+<script>
+// Opened as /mosaic/live (no slash), ./mosaic.js would be looked for a folder up.
+if (!/\/$|\.html$/.test(location.pathname)) history.replaceState(null, '', `${location.pathname}/${location.search}${location.hash}`);
+
+// The house, made each time relative to now (calendars, prices, timers).
+(() => {
+  const day0 = new Date();
+  day0.setHours(0, 0, 0, 0);
+  const at = (d, h, m = 0) => new Date(day0.getFullYear(), day0.getMonth(), day0.getDate() + d, h, m);
+  const iso = (x) => x.toISOString();
+  const ymd = (d) => { const x = at(d, 0); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
+  const timed = (d, h, len, summary, extra = {}) => ({ summary, start: { dateTime: iso(at(d, h)) }, end: { dateTime: iso(new Date(at(d, h).getTime() + len * 3600e3)) }, ...extra });
+  const allDay = (d, n, summary) => ({ summary, start: { date: ymd(d) }, end: { date: ymd(d + n) } });
+
+  const areas = [
+    ['hallway', 'Hallway', 'mdi:door'], ['kitchen', 'Kitchen', 'mdi:stove'], ['living_room', 'Living Room', 'mdi:sofa'],
+    ['bedroom', 'Bedroom', 'mdi:bed'], ['office', 'Office', 'mdi:desk'], ['garden', 'Garden', 'mdi:flower'],
+  ].map(([area_id, name, icon]) => ({ area_id, name, icon }));
+  const entities = [];
+  const add = (entity_id, state, attributes, area_id = null) => entities.push({ entity_id, state: String(state), attributes, area_id });
+  const light = (id, name, area, on, b = 255) => add(`light.${id}`, on ? 'on' : 'off', { friendly_name: name, brightness: on ? b : null, supported_color_modes: ['brightness'], color_mode: on ? 'brightness' : null }, area);
+  light('hallway', 'Hallway Light', 'hallway', true, 160);
+  light('kitchen_ceiling', 'Kitchen Ceiling', 'kitchen', true, 220);
+  light('kitchen_island', 'Kitchen Island', 'kitchen', false);
+  light('sofa', 'Sofa Lamp', 'living_room', true, 120);
+  light('floor_lamp', 'Floor Lamp', 'living_room', false);
+  light('bedside', 'Bedside Lamp', 'bedroom', false);
+  light('desk', 'Desk Lamp', 'office', true);
+  light('string_lights', 'String Lights', 'garden', false);
+  const temp = { device_class: 'temperature', unit_of_measurement: '°C', state_class: 'measurement' };
+  add('sensor.hallway_temperature', 20.4, { friendly_name: 'Hallway Temperature', ...temp }, 'hallway');
+  add('sensor.kitchen_temperature', 21.3, { friendly_name: 'Kitchen Temperature', ...temp }, 'kitchen');
+  add('sensor.kitchen_humidity', 47, { friendly_name: 'Kitchen Humidity', device_class: 'humidity', unit_of_measurement: '%', state_class: 'measurement' }, 'kitchen');
+  add('sensor.living_room_temperature', 21.0, { friendly_name: 'Living Room Temperature', ...temp }, 'living_room');
+  add('sensor.bedroom_temperature', 18.6, { friendly_name: 'Bedroom Temperature', ...temp }, 'bedroom');
+  add('sensor.office_co2', 780, { friendly_name: 'Office CO₂', device_class: 'carbon_dioxide', unit_of_measurement: 'ppm', state_class: 'measurement' }, 'office');
+  add('sensor.outdoor_temperature', 3.5, { friendly_name: 'Outdoor Temperature', ...temp }, 'garden');
+  add('switch.kettle', 'off', { friendly_name: 'Kettle' }, 'kitchen');
+  add('switch.coffee_machine', 'on', { friendly_name: 'Coffee Machine' }, 'kitchen');
+  add('switch.monitor', 'on', { friendly_name: 'Monitor' }, 'office');
+  add('fan.bedroom', 'off', { friendly_name: 'Bedroom Fan', percentage: 0, supported_features: 1 }, 'bedroom');
+  add('binary_sensor.hallway_motion', 'on', { friendly_name: 'Hallway Motion', device_class: 'motion' }, 'hallway');
+  add('binary_sensor.bedroom_window', 'off', { friendly_name: 'Bedroom Window', device_class: 'window' }, 'bedroom');
+  add('binary_sensor.back_door', 'off', { friendly_name: 'Back Door', device_class: 'door' }, 'kitchen');
+  add('lock.front_door', 'locked', { friendly_name: 'Front Door' }, 'hallway');
+  add('cover.office_blind', 'open', { friendly_name: 'Office Blind', current_position: 70, supported_features: 15 }, 'office');
+  add('climate.living_room', 'heat', { friendly_name: 'Living Room Heating', current_temperature: 21.0, temperature: 21.5, hvac_action: 'heating', hvac_modes: ['off', 'heat'], min_temp: 7, max_temp: 30, target_temp_step: 0.5, supported_features: 1 }, 'living_room');
+  add('climate.bedroom', 'heat', { friendly_name: 'Bedroom Heating', current_temperature: 18.6, temperature: 19, hvac_action: 'idle', hvac_modes: ['off', 'heat'], min_temp: 7, max_temp: 30, target_temp_step: 0.5, supported_features: 1 }, 'bedroom');
+  add('media_player.living_room', 'playing', { friendly_name: 'Living Room Speaker', media_title: 'Gymnopédie No. 1', media_artist: 'Erik Satie', volume_level: 0.3, supported_features: 152463 }, 'living_room');
+  add('media_player.bedroom_tv', 'off', { friendly_name: 'Bedroom TV', supported_features: 21437 }, 'bedroom');
+  add('vacuum.robot', 'docked', { friendly_name: 'Robot Vacuum', battery_level: 100, supported_features: 12796 });
+  add('scene.movie_night', 'scening', { friendly_name: 'Movie Night' }, 'living_room');
+  add('weather.home', 'partlycloudy', { friendly_name: 'Home', supported_features: 3, temperature: 3.5, temperature_unit: '°C', humidity: 82, wind_speed: 12, wind_speed_unit: 'km/h', pressure: 1012, pressure_unit: 'hPa' });
+  add('person.alex', 'home', { friendly_name: 'Alex' });
+  add('person.sam', 'not_home', { friendly_name: 'Sam' });
+  add('timer.oven', 'active', { friendly_name: 'Oven', duration: '0:40:00', finishes_at: iso(new Date(Date.now() + 23 * 60e3)) });
+
+  // Energy: a grid meter, power now, Nord Pool style prices for today, and
+  // the devices the Energy dashboard counts.
+  const energy = { device_class: 'energy', unit_of_measurement: 'kWh', state_class: 'total_increasing' };
+  const power = { device_class: 'power', state_class: 'measurement' };
+  add('sensor.grid_import_energy', 18234.5, { friendly_name: 'Grid import', ...energy });
+  add('sensor.grid_export_energy', 412.1, { friendly_name: 'Grid export', ...energy });
+  add('sensor.grid_import_energy_cost', 31250, { friendly_name: 'Grid import cost', unit_of_measurement: 'SEK', state_class: 'total_increasing' });
+  add('sensor.grid_power', 1.6, { friendly_name: 'Grid power', ...power, unit_of_measurement: 'kW' });
+  add('sensor.heat_pump_energy', 4120, { friendly_name: 'Heat pump energy', ...energy }, 'hallway');
+  add('sensor.heat_pump_power', 0.9, { friendly_name: 'Heat pump power', ...power, unit_of_measurement: 'kW' }, 'hallway');
+  add('sensor.desk_plug_energy', 210, { friendly_name: 'Desk energy', ...energy }, 'office');
+  add('sensor.desk_plug_power', 86, { friendly_name: 'Desk power', ...power, unit_of_measurement: 'W' }, 'office');
+  add('sensor.tv_plug_energy', 96, { friendly_name: 'TV energy', ...energy }, 'living_room');
+  add('sensor.tv_plug_power', 4.2, { friendly_name: 'TV power', ...power, unit_of_measurement: 'W' }, 'living_room');
+  add('sensor.kettle_energy', 12.5, { friendly_name: 'Kettle energy', ...energy }, 'kitchen');
+  add('sensor.kettle_power', 0, { friendly_name: 'Kettle power', ...power, unit_of_measurement: 'W' }, 'kitchen');
+  const hourNow = new Date().getHours();
+  const spot = Array.from({ length: 24 }, (_, h) => ({ start: iso(at(0, h)), end: iso(at(0, h + 1)), value: Math.round((0.6 + 0.5 * Math.sin(((h - 5) / 24) * 2 * Math.PI) + (h >= 7 && h <= 9 ? 0.4 : 0) + (h >= 17 && h <= 19 ? 0.6 : 0)) * 1000) / 1000 }));
+  add('sensor.nordpool_kwh_se3_sek', spot[hourNow].value, { friendly_name: 'Electricity price', unit_of_measurement: 'SEK/kWh', raw_today: spot, raw_tomorrow: [], tomorrow_valid: false });
+
+  // Calendars, with a few weeks of a made-up family's life.
+  const soon = new Date(Date.now() + 2 * 3600e3);
+  add('calendar.family', 'off', { friendly_name: 'Family', message: 'Dentist', start_time: iso(soon), supported_features: 0 });
+  add('calendar.bins', 'off', { friendly_name: 'Bins', supported_features: 0 });
+  const calendars = {
+    'calendar.family': [
+      { summary: 'Dentist', start: { dateTime: iso(soon) }, end: { dateTime: iso(new Date(soon.getTime() + 3600e3)) }, location: 'High Street surgery' },
+      ...[1, 8, 15, 22].map((n) => timed(n, 17, 1, 'Swimming', { location: 'Leisure centre' })),
+      allDay(9, 3, 'Grandma visiting'),
+      timed(3, 19, 2.5, 'Book club'),
+      timed(5, 19, 4, 'Birthday party'),
+    ],
+    'calendar.bins': [4, 18, 32].map((n) => allDay(n, 1, 'Bins: paper and card')),
+  };
+
+  const config = {
+    areas,
+    entities,
+    calendars,
+    energy: {
+      energy_sources: [{ type: 'grid', stat_energy_from: 'sensor.grid_import_energy', stat_energy_to: 'sensor.grid_export_energy', entity_energy_price: 'sensor.nordpool_kwh_se3_sek', number_energy_price: null, stat_cost: null, cost_adjustment_day: 0 }],
+      device_consumption: [
+        { stat_consumption: 'sensor.heat_pump_energy', name: 'Heat pump', stat_rate: 'sensor.heat_pump_power' },
+        { stat_consumption: 'sensor.desk_plug_energy', name: 'Desk', stat_rate: 'sensor.desk_plug_power' },
+        { stat_consumption: 'sensor.tv_plug_energy', name: 'TV', stat_rate: 'sensor.tv_plug_power' },
+        { stat_consumption: 'sensor.kettle_energy', name: 'Kettle', stat_rate: 'sensor.kettle_power' },
+      ],
+    },
+  };
+  const s = document.createElement('script');
+  s.type = 'application/json';
+  s.textContent = JSON.stringify(config);
+  document.getElementById('home').append(s);
+
+  // The recorder's statistics, made up from one day's pattern so that hours,
+  // days and costs agree (the embed's own makes a day as big as an hour).
+  // Each day is a little up or down on it, the same each visit.
+  const HOUSE = [0.6, 0.5, 0.5, 0.5, 0.6, 0.8, 1.4, 2.1, 1.6, 1.0, 0.9, 0.9, 1.1, 0.9, 0.8, 0.9, 1.2, 2.4, 2.6, 2.0, 1.5, 1.1, 0.9, 0.7];
+  const KWH = {
+    'sensor.grid_import_energy': (h) => HOUSE[h],
+    'sensor.grid_export_energy': (h) => (h >= 11 && h <= 14 ? 0.12 : 0),
+    'sensor.heat_pump_energy': (h) => 0.35 * HOUSE[h],
+    'sensor.desk_plug_energy': (h) => (h >= 8 && h < 17 ? 0.08 : 0.005),
+    'sensor.tv_plug_energy': (h) => (h >= 18 && h < 23 ? 0.06 : 0.004),
+    'sensor.kettle_energy': (h) => ([7, 8, 13, 17].includes(h) ? 0.15 : 0),
+  };
+  KWH['sensor.grid_import_energy_cost'] = (h) => HOUSE[h] * (0.4 + spot[h].value);
+  const POWER = { 'sensor.grid_power': ['sensor.grid_import_energy', 1], 'sensor.heat_pump_power': ['sensor.heat_pump_energy', 1], 'sensor.desk_plug_power': ['sensor.desk_plug_energy', 1000], 'sensor.tv_plug_power': ['sensor.tv_plug_energy', 1000], 'sensor.kettle_power': ['sensor.kettle_energy', 1000] };
+  const dayFactor = (t) => {
+    const d = Math.floor((t - new Date(t).getTimezoneOffset() * 60e3) / 864e5);
+    const r = Math.sin(d * 12.9898) * 43758.5453;
+    return 0.8 + 0.4 * (r - Math.floor(r));
+  };
+  const hourOf = (t) => new Date(t).getHours();
+  const STEP = { '5minute': 3e5, hour: 36e5 };
+  const nextOf = (t, period) => {
+    if (STEP[period]) return t + STEP[period];
+    const x = new Date(t);
+    if (period === 'week') return new Date(x.getFullYear(), x.getMonth(), x.getDate() + 7).getTime();
+    if (period === 'month') return new Date(x.getFullYear(), x.getMonth() + 1, 1).getTime();
+    return new Date(x.getFullYear(), x.getMonth(), x.getDate() + 1).getTime();
+  };
+  // kWh used from t to u, hour by hour, up to now.
+  const used = (fn, t, u) => {
+    let v = 0;
+    for (let a = t; a < Math.min(u, Date.now()); ) {
+      const b = Math.min(new Date(a).setMinutes(60, 0, 0), u, Date.now());
+      v += fn(hourOf(a)) * dayFactor(a) * ((b - a) / 36e5);
+      a = b;
+    }
+    return Math.round(v * 1000) / 1000;
+  };
+  window.demoStatistics = ({ statistic_ids: ids, start_time: from, end_time: to, period = 'hour' }, hass) => {
+    const out = {};
+    let t0 = new Date(from).getTime();
+    if (!STEP[period]) t0 = new Date(new Date(t0).setHours(0, 0, 0, 0)).getTime();
+    const end = Math.min(to ? new Date(to).getTime() : Date.now(), Date.now());
+    for (const id of ids) {
+      const rows = [];
+      let sum = 1000;
+      for (let t = t0; t < end; t = nextOf(t, period)) {
+        const u = nextOf(t, period);
+        if (KWH[id]) {
+          const change = used(KWH[id], t, u);
+          sum += change;
+          rows.push({ start: t, end: u, change, sum: Math.round(sum * 1000) / 1000, state: Math.round(sum * 1000) / 1000 });
+        } else if (POWER[id]) {
+          const [eid, k] = POWER[id];
+          const mean = Math.round(KWH[eid](hourOf(t)) * dayFactor(t) * k * 100) / 100;
+          rows.push({ start: t, end: u, mean, min: mean * 0.6, max: mean * 1.5 });
+        } else {
+          const st = hass.states[id];
+          const v = st ? Number(st.state) : NaN;
+          if (!Number.isFinite(v)) continue;
+          const mean = Math.round((v + Math.sin((hourOf(t) / 24) * 2 * Math.PI) * 0.8) * 100) / 100;
+          rows.push({ start: t, end: u, mean, min: mean - 0.3, max: mean + 0.3 });
+        }
+      }
+      if (rows.length) out[id] = rows;
+    }
+    return out;
+  };
+})();
+
+// Start: load Home Assistant's embed, then the card, then show it.
+async function start() {
+  const go = document.getElementById('go');
+  const err = document.getElementById('err');
+  go.disabled = true;
+  go.textContent = 'Loading…';
+  try {
+    await import('https://demo.home-assistant.io/embed.js');
+    await customElements.whenDefined('ha-embed-provider');
+    const home = document.getElementById('home');
+    if (home.hass && home.hass.mockWS) home.hass.mockWS('recorder/statistics_during_period', window.demoStatistics);
+    try {
+      await import('./mosaic.js');
+    } catch (e) {
+      await import('../../dist/mosaic.js');
+    }
+  } catch (e) {
+    err.textContent = `The demo couldn't load (${e.message}). Try again in a moment.`;
+    err.hidden = false;
+    go.disabled = false;
+    go.textContent = 'Start the demo';
+    return;
+  }
+  document.getElementById('gate').hidden = true;
+  for (const n of document.querySelectorAll('ha-embed-provider, ha-embed-card')) n.hidden = false;
+  window.started = true;
+}
+document.getElementById('go').addEventListener('click', start);
+if (new URLSearchParams(location.search).has('go')) start();
+</script>
 </body>
 </html>
