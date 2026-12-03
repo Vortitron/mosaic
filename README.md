@@ -106,7 +106,7 @@ rooms:                  # per room (set from the room's settings page and its se
     hide: [sensor.desk_plug_voltage]        # left out of the room
 device_pages:           # the same order and hide for a device opened as an app, by device id
 energy:                 # the energy tab's tiles (set from its settings mode)
-  order: [now, prices, today]   # now power pricenow prices today hours days rooms devices check
+  order: [now, prices, today]   # now power pricenow prices today sun battery hours days (the history) rooms devices check
   hide: [check]
 calendar:               # the calendars (set from its settings mode)
   order: [calendar.family]
