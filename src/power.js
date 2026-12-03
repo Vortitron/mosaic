@@ -131,9 +131,94 @@ export function energySources(prefs) {
         });
       }
     } else if (s.type === 'solar' && s.stat_energy_from) out.solar.push({ from: s.stat_energy_from, rate: s.stat_rate || null });
-    else if (s.type === 'battery') out.battery.push({ from: s.stat_energy_from || null, to: s.stat_energy_to || null, rate: s.stat_rate || null });
+    else if (s.type === 'battery') out.battery.push(batterySource(s));
   }
   return out;
+}
+
+// A battery as the Energy dashboard keeps it: one counter each way (into it
+// stat_energy_to, out of it stat_energy_from), or since 2026.12 one for each
+// path (from the grid, from the sun; to the home, to the grid), with a power
+// sensor for each path or one for the battery (positive while it gives).
+function batterySource(s) {
+  const split = !!(s.stat_energy_from_grid || s.stat_energy_from_solar || s.stat_energy_to_home || s.stat_energy_to_grid);
+  const pc = s.power_config || {};
+  return {
+    charge: (split ? [s.stat_energy_from_grid, s.stat_energy_from_solar] : [s.stat_energy_to]).filter(Boolean),
+    discharge: (split ? [s.stat_energy_to_home, s.stat_energy_to_grid] : [s.stat_energy_from]).filter(Boolean),
+    fromSolar: split ? s.stat_energy_from_solar || null : null,
+    toGrid: split ? s.stat_energy_to_grid || null : null,
+    rate: s.stat_rate || null,
+    ratesIn: [pc.stat_rate_from_grid, pc.stat_rate_from_solar].filter(Boolean),
+    ratesOut: [pc.stat_rate_to_home, pc.stat_rate_to_grid].filter(Boolean),
+  };
+}
+
+// Every statistic a battery has.
+export const batteryIds = (b) => [...b.charge, ...b.discharge, b.rate, ...b.ratesIn, ...b.ratesOut].filter(Boolean);
+
+// The house's own energy over a stretch, from each statistic's total in kWh:
+// what the sun made, where it went, what the battery took and gave, what the
+// house used, and how much of that it made itself. Null with no sun and no
+// battery. Home Assistant's own sums: the house used what came from the grid,
+// the sun and the battery, less what went back to the grid or into the battery.
+export function ownEnergy(src, totals) {
+  if (!src.solar.length && !src.battery.length) return null;
+  const sum = (ids) => ids.reduce((t, id) => t + (Number(totals[id]) || 0), 0);
+  const solar = sum(src.solar.map((s) => s.from));
+  const imported = sum(src.grid.map((g) => g.from));
+  const exported = sum(src.grid.map((g) => g.to).filter(Boolean));
+  const charged = sum(src.battery.flatMap((b) => b.charge));
+  const discharged = sum(src.battery.flatMap((b) => b.discharge));
+  // The battery's own sending back isn't the sun's.
+  const batteryToGrid = sum(src.battery.map((b) => b.toGrid).filter(Boolean));
+  const known = src.battery.every((b) => !b.charge.length || b.fromSolar);
+  const solarToBattery = known ? sum(src.battery.map((b) => b.fromSolar).filter(Boolean)) : null;
+  const sunSent = Math.min(solar, Math.max(0, exported - batteryToGrid));
+  const used = Math.max(0, imported + solar + discharged - exported - charged);
+  const stored = solarToBattery !== null ? Math.min(solarToBattery, solar - sunSent) : null;
+  return {
+    solar,
+    imported,
+    exported,
+    charged,
+    discharged,
+    used,
+    // The sun's share: in the house, into the battery, back to the grid.
+    sunHome: Math.max(0, solar - sunSent - (stored || 0)),
+    sunStored: stored,
+    sunSent,
+    // How much of what the house used it didn't take from the grid.
+    selfShare: used > 0.01 ? Math.max(0, Math.min(1, 1 - imported / used)) : null,
+  };
+}
+
+// The battery's power now in watts, positive while it gives (to the house or
+// the grid), negative while it charges; null with no sensor for it.
+export function batteryWatts(hass, b) {
+  if (b.rate && watts(hass, b.rate) !== null) return watts(hass, b.rate);
+  const read = (ids) => ids.map((id) => watts(hass, id)).filter((w) => w !== null);
+  const out = read(b.ratesOut);
+  const inn = read(b.ratesIn);
+  if (!out.length && !inn.length) return null;
+  return out.reduce((t, w) => t + Math.abs(w), 0) - inn.reduce((t, w) => t + Math.abs(w), 0);
+}
+
+// How full the battery is, from a percentage sensor on the same device as its
+// counters: { id, pct } or null.
+export function batteryLevel(hass, b) {
+  const devs = new Set(batteryIds(b).map((id) => hass.entities && hass.entities[id] && hass.entities[id].device_id).filter(Boolean));
+  if (!devs.size) return null;
+  const ids = Object.keys(hass.entities).filter((id) => {
+    const e = hass.entities[id];
+    const st = hass.states[id];
+    if (!devs.has(e.device_id) || !st || !id.startsWith('sensor.')) return false;
+    const a = st.attributes || {};
+    return a.unit_of_measurement === '%' && (a.device_class === 'battery' || /state.of.charge|soc|level/i.test(`${id} ${a.friendly_name || ''}`)) && Number.isFinite(Number(st.state));
+  });
+  // A state of charge by that name before any other battery percentage.
+  ids.sort((x, y) => Number(!/state.of.charge|soc/i.test(x)) - Number(!/state.of.charge|soc/i.test(y)) || x.length - y.length);
+  return ids.length ? { id: ids[0], pct: Number(hass.states[ids[0]].state) } : null;
 }
 
 // A meter's power now: its own power sensor (stat_rate), else the one on the
@@ -299,7 +384,8 @@ export function energyCheck(hass, prefs, today = null, before = null, { cloud = 
   const used = new Set();
   const src = energySources(prefs);
   for (const g of src.grid) for (const id of [g.from, g.to, g.price, g.cost, g.rate]) if (id) used.add(id);
-  for (const s of [...src.solar, ...src.battery]) for (const id of [s.from, s.to, s.rate]) if (id) used.add(id);
+  for (const s of src.solar) for (const id of [s.from, s.rate]) if (id) used.add(id);
+  for (const id of src.battery.flatMap(batteryIds)) used.add(id);
   const tracked = [];
   const list = (prefs && prefs.device_consumption) || [];
   const broken = new Set();

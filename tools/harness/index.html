@@ -46,7 +46,7 @@ if (p.has('cols')) conf.columns = Number(p.get('cols'));
 if (p.has('plan')) conf.floorplan = FAKE_PLAN;
 if (p.has('wall')) conf.wallpaper = p.get('wall') || '/tools/harness/art.svg';
 card.setConfig(conf);
-window.hass = makeFakeHass((h) => { card.hass = h; window.hass = h; }, { agent: p.get('agent') || 'anthropic' });
+window.hass = makeFakeHass((h) => { card.hass = h; window.hass = h; }, { agent: p.get('agent') || 'anthropic', solar: p.has('solar') });
 if (p.get('theme') === 'light') window.hass.themes.darkMode = false;
 // ?big: a house the size of a real one (3,000 more entities on 180 devices).
 if (p.has('big')) {

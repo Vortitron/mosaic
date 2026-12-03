@@ -1,6 +1,6 @@
 // A stand-in for the frontend's hass object: registries, states, services
 // that act like a real house, and an Assist agent that answers.
-export function makeFakeHass(onUpdate, { agent = 'anthropic' } = {}) {
+export function makeFakeHass(onUpdate, { agent = 'anthropic', solar = false } = {}) {
   const floors = { ground: { floor_id: 'ground', name: 'Downstairs', level: 0 }, up: { floor_id: 'up', name: 'Upstairs', level: 1 } };
   const areas = {};
   const area = (id, name, floor, icon) => (areas[id] = { area_id: id, name, floor_id: floor, icon: icon || null });
@@ -176,6 +176,36 @@ export function makeFakeHass(onUpdate, { agent = 'anthropic' } = {}) {
   };
   // Today's hourly statistics, as the recorder keeps them.
   const perHour = { 'sensor.grid_import_energy': [0.6, 0.5, 0.5, 0.5, 0.6, 0.8, 1.4, 2.1, 1.6, 1.0, 0.9, 0.9, 1.1, 0.9, 0.8, 0.9, 1.2, 2.4, 2.6, 2.0, 1.5, 1.1, 0.9, 0.7], 'sensor.heat_pump_energy': 0.45, 'sensor.desk_plug_energy': 0.06, 'sensor.tv_plug_energy': 0.05, 'sensor.sofa_lamp_energy': 0.01, 'sensor.kettle_energy': 0.04, 'sensor.server_energy': 0.11, 'sensor.garage_heater_energy': 0.3, 'sensor.old_lamp_energy': 0, 'sensor.reading_lamp_energy': 0.02, 'sensor.lamp_plug_total_energy': 0.041, 'sensor.aquarium_energy': 0, 'sensor.office_heater_energy': 0 };
+  // ?solar: panels on the roof and a battery in the garage, the battery as
+  // 2026.12 keeps it (a counter per path, a power sensor per path).
+  if (solar) {
+    const sun = Array.from({ length: 24 }, (_, h) => Math.round(Math.max(0, 1.6 * Math.sin(((h - 7) / 10) * Math.PI)) * 1000) / 1000);
+    add('sensor.solar_energy', '5230.4', { friendly_name: 'Solar Energy', device_class: 'energy', unit_of_measurement: 'kWh', state_class: 'total_increasing' }, null);
+    add('sensor.solar_power', '1450', { friendly_name: 'Solar Power', device_class: 'power', unit_of_measurement: 'W', state_class: 'measurement' }, null);
+    device('inverter', 'Inverter', 'comms', ['sensor.solar_energy', 'sensor.solar_power']);
+    const kwh = { device_class: 'energy', unit_of_measurement: 'kWh', state_class: 'total_increasing' };
+    add('sensor.battery_from_solar', '800.2', { friendly_name: 'Battery from solar', ...kwh }, null);
+    add('sensor.battery_from_grid', '120.5', { friendly_name: 'Battery from grid', ...kwh }, null);
+    add('sensor.battery_to_home', '850.9', { friendly_name: 'Battery to home', ...kwh }, null);
+    add('sensor.battery_charge_power', '600', { friendly_name: 'Battery charge power', device_class: 'power', unit_of_measurement: 'W' }, null);
+    add('sensor.battery_discharge_power', '0', { friendly_name: 'Battery discharge power', device_class: 'power', unit_of_measurement: 'W' }, null);
+    add('sensor.battery_state_of_charge', '64', { friendly_name: 'Battery State of charge', device_class: 'battery', unit_of_measurement: '%', state_class: 'measurement' }, null);
+    add('sensor.battery_cell_temperature', '21', { friendly_name: 'Battery cell temperature', device_class: 'temperature', unit_of_measurement: '°C' }, null);
+    device('battery', 'Home Battery', 'comms', ['sensor.battery_from_solar', 'sensor.battery_from_grid', 'sensor.battery_to_home', 'sensor.battery_charge_power', 'sensor.battery_discharge_power', 'sensor.battery_state_of_charge', 'sensor.battery_cell_temperature']);
+    energyPrefs.energy_sources.push(
+      { type: 'solar', stat_energy_from: 'sensor.solar_energy', stat_rate: 'sensor.solar_power', config_entry_solar_forecast: null },
+      { type: 'battery', stat_energy_from_solar: 'sensor.battery_from_solar', stat_energy_from_grid: 'sensor.battery_from_grid', stat_energy_to_home: 'sensor.battery_to_home', power_config: { stat_rate_from_solar: 'sensor.battery_charge_power', stat_rate_to_home: 'sensor.battery_discharge_power' } },
+    );
+    Object.assign(perHour, {
+      'sensor.solar_energy': sun,
+      // The battery fills from the sun about noon, a little from the grid at night, and runs the evening.
+      'sensor.battery_from_solar': sun.map((v, h) => (h >= 10 && h <= 14 ? 0.5 : 0)),
+      'sensor.battery_from_grid': sun.map((v, h) => (h >= 2 && h <= 3 ? 0.3 : 0)),
+      'sensor.battery_to_home': sun.map((v, h) => (h >= 17 && h <= 21 ? 0.6 : 0)),
+      // Sent back: what the sun made beyond the house and the battery.
+      'sensor.grid_export_energy': sun.map((v, h) => Math.max(0, Math.round((v - 0.9 - (h >= 10 && h <= 14 ? 0.5 : 0)) * 1000) / 1000)),
+    });
+  }
   // Hours from the start asked for (yesterday's a little lower than
   // today's), thirty days that wander, and five-minute power for a day.
   const hourly = (id, base, dayOff, hours) => Array.from({ length: hours }, (_, h) => {

@@ -1,7 +1,8 @@
 // The demo on Home Assistant's embed.js (tools/embed/), on a phone: nothing
 // is fetched from another site until start is pressed; then the tabs are
-// there, the energy tab's day agrees with its hours, and a room's lamp
-// switches. Needs the network (demo.home-assistant.io).
+// there, the energy tab's day agrees with its hours, the sun and battery
+// tiles show, and a room's lamp switches. Needs the network
+// (demo.home-assistant.io).
 // node tools/embedtest.cjs [dir]
 const { chromium } = require('playwright');
 const assert = require('assert');
@@ -45,6 +46,9 @@ const BASE = process.env.URL || 'http://127.0.0.1:18766/tools/embed/';
   await ev(() => [...window.card.shadowRoot.querySelectorAll('.hub button')].find((b) => b.textContent === 'energy').click());
   await page.waitForTimeout(2000);
   assert.match(await ev(() => window.card.shadowRoot.querySelector('.etile[data-tile="today"]').textContent), /kWh from the grid.*SEK/);
+  const tileText = (k) => ev((k) => window.card.shadowRoot.querySelector(`.etile[data-tile="${k}"]`).innerText.replace(/\s+/g, ' '), k);
+  assert.match(await tileText('sun'), /kWh made .*self-sufficient today/);
+  assert.match(await tileText('battery'), /^battery 64 % .*charging 600 W/);
   await page.screenshot({ path: `${OUT}/embed-energy.png` });
 
   // A room's lamp, from its app.

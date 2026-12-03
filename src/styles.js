@@ -731,6 +731,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .desk .ebig { font-size: 48px; }
 .esplit { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; opacity: .9; flex: 0 0 auto; }
 .esplit b, .efacts b { font-weight: 600; }
+.esplit .eicon { width: 14px; height: 14px; fill: currentColor; vertical-align: -2px; margin-right: 3px; }
 .efacts { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; opacity: .92; margin: 2px 0 4px; flex: 0 0 auto; }
 .ebig { font-size: 40px; font-weight: 200; line-height: 1.05; font-variant-numeric: tabular-nums; display: flex; align-items: baseline; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
 .ebig small { font-size: 15px; font-weight: 400; opacity: .85; }
@@ -761,6 +762,17 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .elegend .lk { display: inline-block; width: 10px; height: 10px; margin-right: 5px; vertical-align: -1px; }
 .elegend .lk.solid { background: #fff; }
 .elegend .lk.ghost { border: 1px dashed #fff; }
+/* The sun's day as one bar, split where it went, with a key: white for the
+   house, softer for the battery, faintest for the grid; a gap between. */
+.esunbar { display: flex; gap: 2px; height: 10px; margin: 8px 0 6px; flex: 0 0 auto; }
+.esunbar i { min-width: 3px; background: #fff; }
+.esunbar i:first-child { border-radius: 2px 0 0 2px; }
+.esunbar i:last-child { border-radius: 0 2px 2px 0; }
+.esunbar .b, .esunkey .b { background: rgba(255, 255, 255, .6); }
+.esunbar .c, .esunkey .c { background: rgba(255, 255, 255, .3); }
+.esunkey { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12px; opacity: .92; flex: 0 0 auto; }
+.esunkey i { display: inline-block; width: 9px; height: 9px; margin-right: 4px; background: #fff; vertical-align: -1px; }
+.esunkey b { font-weight: 600; }
 .elist { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; margin-right: -6px; padding-right: 6px; }
 .etile .erow { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; width: 100%; text-align: left; padding: 5px 0 6px calc(var(--depth, 0) * 14px); font: inherit; color: #fff; }
 .etile button.erow { cursor: pointer; }

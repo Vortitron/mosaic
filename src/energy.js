@@ -6,7 +6,8 @@
 // and the long-term statistics it keeps for them, so it agrees with that
 // dashboard. Mixed into the card like the calendar.
 
-import { cheapest, counterInput, deviceTree, energyCheck, energyNow, energySources, kwhText, meterPower, priceSeries, repointDevice, statHours, statTotal, swapDevice, wattsText, withDevice } from './power.js';
+import { batteryLevel, batteryWatts, cheapest, counterInput, deviceTree, energyCheck, energyNow, energySources, kwhText, meterPower, ownEnergy, priceSeries, repointDevice, statHours, statTotal, swapDevice, wattsText, withDevice } from './power.js';
+import { mdiBattery, mdiBatteryCharging, mdiWeatherSunny } from '@mdi/js';
 import { areaOf, nameOf } from './model.js';
 import { gaugeSvg } from './gauge.js';
 import { arrange } from './pagesettings.js';
@@ -17,6 +18,10 @@ const p2 = (n) => String(n).padStart(2, '0');
 const hhmm = (d) => `${p2(d.getHours())}:${p2(d.getMinutes())}`;
 const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const STATS_EVERY = 5 * 60e3;
+// The sun's and the battery's power under the now dial, an icon each (named
+// for a screen reader) to keep them to a line on a phone.
+const icon = (d, label) => `<svg class="eicon" viewBox="0 0 24 24" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title><path d="${d}"/></svg>`;
+const batteryText = (w) => (Math.abs(w) < 20 ? 'resting' : `${w > 0 ? 'out' : 'in'} ${wattsText(Math.abs(w))}`);
 const tsOf = (r) => (typeof r.start === 'number' ? r.start : Date.parse(r.start));
 
 // A rounded top for the scale of a dial: 1, 2, 2.5, 5 times a power of ten.
@@ -118,8 +123,10 @@ export const energyMethods = {
     const src = energySources(prefs);
     const meters = [...new Set(src.grid.flatMap((g) => [g.from, g.to, g.cost]).filter(Boolean))];
     const devices = (prefs.device_consumption || []).map((d) => d.stat_consumption);
+    // The sun's and the battery's counters, for their tiles.
+    const own = [...src.solar.map((s) => s.from), ...src.battery.flatMap((b) => [...b.charge, ...b.discharge])];
     const powers = src.grid.map((g) => meterPower(hass, g.from, g.rate)).filter(Boolean);
-    if (!meters.length && !devices.length) return;
+    if (!meters.length && !devices.length && !own.length) return;
     const now = new Date();
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
@@ -128,7 +135,7 @@ export const energyMethods = {
     this._energyStatsBusy = true;
     try {
       const [hours, days, power] = await Promise.all([
-        ask({ start_time: yesterday.toISOString(), statistic_ids: [...meters, ...devices], period: 'hour', types: ['change'], units: { energy: 'kWh' } }),
+        ask({ start_time: yesterday.toISOString(), statistic_ids: [...new Set([...meters, ...devices, ...own])], period: 'hour', types: ['change'], units: { energy: 'kWh' } }),
         meters.length ? ask({ start_time: month.toISOString(), statistic_ids: meters, period: 'day', types: ['change'], units: { energy: 'kWh' } }) : null,
         powers.length ? ask({ start_time: new Date(now.getTime() - 24 * 3600e3).toISOString(), statistic_ids: powers, period: '5minute', types: ['mean'], units: { power: 'W' } }) : null,
       ]);
@@ -186,7 +193,7 @@ export const energyMethods = {
   // The tiles there is something for, [key, html], in the dashboard's order,
   // those it hides left out (unless `all`, for settings mode).
   _energyTiles(all = false) {
-    const tiles = [this._etNow(), this._etPower(), this._etPriceDial(), this._etPrices(), this._etToday(), this._etHours(), this._etDays(), this._etRooms(), this._etDevices(), this._etCheck()].filter(Boolean);
+    const tiles = [this._etNow(), this._etPower(), this._etPriceDial(), this._etPrices(), this._etToday(), this._etSun(), this._etBattery(), this._etHours(), this._etDays(), this._etRooms(), this._etDevices(), this._etCheck()].filter(Boolean);
     const by = new Map(tiles.map((t) => [/data-tile="([^"]+)"/.exec(t)[1], t]));
     return arrange([...by.keys()], this._config.energy, all).map((key) => [key, by.get(key)]);
   },
@@ -241,7 +248,13 @@ export const energyMethods = {
     const sub = now.gridW === null ? 'in things Home Assistant measures' : now.gridW < 0 ? 'to the grid' : 'from the grid';
     const dial = gaugeSvg({ value: Math.abs(w), range: [0, top], big, small: unit, ends: ['0', kw ? `${top / 1000} kW` : `${top} W`], label: `${big} ${unit} ${sub}` });
     const split = meters.length > 1 ? `<div class="esplit">${meters.map((g) => `<span>${esc(nameOf(hass, g.power).replace(/ ?(p1ib)? ?active power.*$/i, '') || g.power)} <b>${esc(wattsText(g.w))}</b></span>`).join('')}</div>` : '';
-    const solar = now.solarW !== null ? `<div class="esplit"><span>sun <b>${esc(wattsText(now.solarW))}</b></span></div>` : '';
+    const bw = energySources(this._energyPrefs).battery.map((b) => batteryWatts(hass, b)).filter((x) => x !== null);
+    const bsum = bw.reduce((t, x) => t + x, 0);
+    const parts = [
+      now.solarW !== null ? `<span>${icon(mdiWeatherSunny, 'sun')}<b>${esc(wattsText(now.solarW))}</b></span>` : '',
+      bw.length ? `<span>${icon(bsum < -20 ? mdiBatteryCharging : mdiBattery, 'battery')}<b>${esc(batteryText(bsum))}</b></span>` : '',
+    ].join('');
+    const solar = parts ? `<div class="esplit">${parts}</div>` : '';
     return tile('now', 'w2 h2', 'now', `<div class="edial">${dial}</div><div class="ecap">${esc(sub)}</div>${split}${solar}`);
   },
 
@@ -347,6 +360,50 @@ export const energyMethods = {
     const trend = vs === null ? '' : `<span class="etrend ${vs > 0 ? 'up' : 'down'}">${vs > 0 ? '▲' : '▼'} ${Math.abs(vs)}% on yesterday by now</span>`;
     const cost = f.cost !== null ? `<div class="ebig ecost">${esc(f.cost.toFixed(2))}<small>${esc(f.costUnit)}</small></div>` : '';
     return tile('today', 'w2 h2', 'today', `<div class="ebig">${esc(big)}<small>${esc(unit)} from the grid</small></div>${cost}<div class="efill"></div>${trend}${f.sent > 0.005 ? `<div class="esub">${esc(kwhText(f.sent))} sent back</div>` : ''}`);
+  },
+
+  // The sun today: what it made, and where it went (the house, the
+  // battery, the grid); how much of the house's use was its own.
+  _etSun() {
+    const src = energySources(this._energyPrefs);
+    if (!src.solar.length) return '';
+    const o = this._energyTotals && ownEnergy(src, this._energyTotals);
+    if (!o) return tile('sun', 'w2 h2', 'sun today', `<div class="esub">${this._energyStatsAt ? 'no statistics yet' : 'reading…'}</div>`);
+    const [big, unit] = kwhText(o.solar).split(' ');
+    // One bar, split where the sun went, and a key that says how much.
+    const parts = [
+      { k: 'a', name: o.sunStored === null && src.battery.length ? 'home or battery' : 'home', v: o.sunHome },
+      o.sunStored !== null && src.battery.length ? { k: 'b', name: 'battery', v: o.sunStored } : null,
+      src.grid.some((g) => g.to) ? { k: 'c', name: 'sent back', v: o.sunSent } : null,
+    ].filter(Boolean);
+    const short = (v) => kwhText(v).replace(' kWh', '');
+    const split = o.solar > 0.005
+      ? `<div class="esunbar">${parts.filter((x) => x.v > 0.005).map((x) => `<i class="${x.k}" style="flex:${x.v.toFixed(3)}" data-tip="${esc(`${x.name} · ${kwhText(x.v)}`)}"></i>`).join('')}</div>`
+        + `<div class="esunkey">${parts.map((x) => `<span><i class="${x.k}"></i>${esc(x.name)} <b>${esc(short(x.v))}</b></span>`).join('')}</div>`
+      : '';
+    const self = o.selfShare !== null ? `<div class="esub">${Math.round(o.selfShare * 100)}% self-sufficient today</div>` : '';
+    return tile('sun', 'w2 h2', 'sun today', `<div class="ebig">${esc(big)}<small>${esc(unit)} made</small></div>${split}<div class="efill"></div>${self}`);
+  },
+
+  // The battery: how full (from a percentage on its device), what it is
+  // doing, and what went in and out today.
+  _etBattery() {
+    const hass = this._hass;
+    const src = energySources(this._energyPrefs);
+    if (!src.battery.length) return '';
+    const levels = src.battery.map((b) => batteryLevel(hass, b)).filter(Boolean);
+    const ws = src.battery.map((b) => batteryWatts(hass, b)).filter((x) => x !== null);
+    const w = ws.length ? ws.reduce((t, x) => t + x, 0) : null;
+    const doing = w === null ? '' : Math.abs(w) < 20 ? 'resting' : w > 0 ? `giving ${wattsText(w)}` : `charging ${wattsText(-w)}`;
+    const o = this._energyTotals && ownEnergy(src, this._energyTotals);
+    const today = o ? `<div class="esub">in ${esc(kwhText(o.charged))} · out ${esc(kwhText(o.discharged))} today</div>` : '';
+    if (levels.length) {
+      const pct = Math.round(levels.reduce((t, l) => t + l.pct, 0) / levels.length);
+      const dial = gaugeSvg({ value: pct, range: [0, 100], big: String(pct), small: '%', ends: ['empty', 'full'], label: `${pct}% full${doing ? `, ${doing}` : ''}` });
+      return tile('battery', 'w2 h2', 'battery', `<div class="edial">${dial}</div><div class="ecap">${esc(doing || 'full')}</div>${today}`);
+    }
+    const big = o ? kwhText(o.discharged).split(' ') : null;
+    return tile('battery', 'w2 h2', 'battery', `${big ? `<div class="ebig">${esc(big[0])}<small>${esc(big[1])} given today</small></div>` : ''}<div class="efill"></div>${doing ? `<div class="ecap">${esc(doing)}</div>` : ''}${today}`);
   },
 
   _etHours() {

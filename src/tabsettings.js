@@ -9,7 +9,7 @@
 
 import { mdiCog } from '@mdi/js';
 import { arrange, reorder } from './pagesettings.js';
-import { energySources, meterPower } from './power.js';
+import { batteryIds, batteryLevel, energySources, meterPower } from './power.js';
 import { calendarsOf } from './calendar-model.js';
 import { bestWeather } from './model.js';
 
@@ -136,7 +136,12 @@ export const tabSettingsMethods = {
       const power = [...src.grid.map((g) => meterPower(hass, g.from, g.rate)), ...src.solar.map((s) => s.rate)].filter(Boolean);
       const prices = this._etPrice ? this._etPrice().prices : [];
       const devices = ((this._energyPrefs && this._energyPrefs.device_consumption) || []).map((d) => d.stat_consumption);
-      const ids = { now: power, power, pricenow: prices, prices, today: meters, hours: meters, days: meters, devices };
+      const sun = src.solar.flatMap((x) => [x.from, x.rate]).filter(Boolean);
+      const battery = src.battery.flatMap((b) => {
+        const level = batteryLevel(hass, b);
+        return [level && level.id, ...batteryIds(b)].filter(Boolean);
+      });
+      const ids = { now: [...power, ...battery.filter((id) => /power|rate/.test(id))], power, pricenow: prices, prices, today: meters, sun: [...sun, ...meters], battery, hours: meters, days: meters, devices };
       return this._energyTiles(true).map(([key, html]) => {
         const title = /<h3>(.*?)<\/h3>/.exec(html);
         const name = title ? title[1].replace(/&#39;/g, "'").replace(/&amp;/g, '&') : key;
