@@ -1,0 +1,55 @@
+<!doctype html>
+<!-- Mosaic with no Home Assistant: Home Assistant's embed.js (2026.11+)
+     mocks the backend in the page. A prototype for demos on housefly.vome.io
+     and in blog posts. Serve the repo (python3 -m http.server 18766) and open
+     /tools/embed/. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mosaic demo</title>
+<style>
+  body { margin: 0; background: #000; color: #fff; font-family: system-ui, sans-serif; }
+  ha-embed-card { display: block; height: 100vh; }
+</style>
+<script type="module" src="https://demo.home-assistant.io/embed.js"></script>
+<script type="module" src="../../dist/mosaic.js"></script>
+</head>
+<body>
+<ha-embed-provider id="home" color-scheme="dark">
+<script type="text/yaml">
+areas:
+  - { area_id: kitchen, name: Kitchen }
+  - { area_id: living_room, name: Living Room }
+  - { area_id: bedroom, name: Bedroom }
+entities:
+  - entity_id: light.kitchen
+    state: "on"
+    area_id: kitchen
+    attributes: { friendly_name: Kitchen Light, brightness: 200, supported_color_modes: [brightness], color_mode: brightness }
+  - entity_id: light.sofa
+    state: "off"
+    area_id: living_room
+    attributes: { friendly_name: Sofa Lamp, supported_color_modes: [brightness] }
+  - entity_id: sensor.living_room_temperature
+    state: "20.5"
+    area_id: living_room
+    attributes: { friendly_name: Living Room Temperature, unit_of_measurement: "°C", device_class: temperature, state_class: measurement }
+  - entity_id: climate.bedroom
+    state: heat
+    area_id: bedroom
+    attributes: { friendly_name: Bedroom, current_temperature: 18.5, temperature: 20, min_temp: 7, max_temp: 30, hvac_modes: [off, heat], supported_features: 1 }
+  - entity_id: weather.home
+    state: partlycloudy
+    attributes: { friendly_name: Home, temperature: 4, supported_features: 3 }
+</script>
+</ha-embed-provider>
+<ha-embed-card provider="home">
+<script type="text/yaml">
+type: custom:mosaic-start
+settings: false     # the embed's user is an admin, but nothing can be saved
+editable: false
+</script>
+</ha-embed-card>
+</body>
+</html>
