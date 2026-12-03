@@ -69,3 +69,16 @@ test("the energy check counts a battery's counters as used", () => {
   const r = energyCheck({ states, entities: {}, devices: {} }, prefs);
   assert.ok(!JSON.stringify(r).includes('sensor.b2h'), 'not offered as something uncounted');
 });
+
+test("months added up by calendar month, a row placed by a day inside it", async () => {
+  const { byMonth, bigKwhText } = await import('../src/power.js');
+  // Home Assistant's midnight on 1 December an hour before the screen's.
+  const dec = new Date(2026, 11, 1).getTime() - 3600e3;
+  const nov = new Date(2026, 10, 1).getTime();
+  const m = byMonth({ 'sensor.a': [{ start: nov, change: 300 }, { start: dec, change: 120.5 }], 'sensor.b': [{ start: new Date(dec).toISOString(), change: 10 }] }, ['sensor.a', 'sensor.b']);
+  assert.deepEqual(m, { '2026-10': 300, '2026-11': 130.5 });
+  assert.deepEqual(byMonth(null, ['sensor.a']), {});
+  assert.equal(bigKwhText(9432), '9432 kWh');
+  assert.equal(bigKwhText(34400), '34.4 MWh');
+  assert.equal(bigKwhText(123456), '123 MWh');
+});

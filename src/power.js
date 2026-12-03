@@ -154,6 +154,24 @@ function batterySource(s) {
   };
 }
 
+// Monthly statistics added up by calendar month: { 'YYYY-M': total }, the
+// month counted from 0. A month's row starts at midnight where Home Assistant
+// is, which can be the evening before where the screen is, so each row is
+// placed by a day well inside it.
+export function byMonth(stats, ids) {
+  const out = {};
+  for (const id of ids) for (const r of (stats && stats[id]) || []) {
+    const t = typeof r.start === 'number' ? r.start : Date.parse(r.start);
+    const d = new Date(t + 10 * 864e5);
+    const k = `${d.getFullYear()}-${d.getMonth()}`;
+    out[k] = (out[k] || 0) + (Number(r.change) || 0);
+  }
+  return out;
+}
+
+// Energy in kWh, as MWh once it is that big.
+export const bigKwhText = (v) => (v >= 10000 ? `${(v / 1000).toFixed(v >= 100000 ? 0 : 1)} MWh` : kwhText(v));
+
 // Every statistic a battery has.
 export const batteryIds = (b) => [...b.charge, ...b.discharge, b.rate, ...b.ratesIn, ...b.ratesOut].filter(Boolean);
 

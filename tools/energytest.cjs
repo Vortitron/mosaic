@@ -47,6 +47,39 @@ const URL = (process.env.URL || 'http://127.0.0.1:18766/tools/harness/') + '?bar
   assert.equal(shape.ghosts, 24, "yesterday's hours behind today's");
   assert.ok(shape.power > 250, 'five-minute power over the day');
   assert.equal(shape.days, 30);
+  // The history: this year by month with last year's behind, every year,
+  // and the choice kept over a reload.
+  const histSlots = () => ev(() => ({ slots: window.card.shadowRoot.querySelectorAll('[data-tile="days"] .eslot').length, ghosts: window.card.shadowRoot.querySelectorAll('[data-tile="days"] .eghost').length, title: window.card.shadowRoot.querySelector('[data-tile="days"] h3').textContent }));
+  await ev(() => window.card.shadowRoot.querySelector('[data-erange="months"]').click());
+  await page.waitForTimeout(800);
+  const months = await histSlots();
+  assert.deepEqual(months, { slots: 12, ghosts: 12, title: `${new Date().getFullYear()} by month` });
+  assert.match(await ev(() => window.card.shadowRoot.querySelector('[data-tile="days"] .eslot').dataset.tip), new RegExp(`^jan ${new Date().getFullYear()} · \\d+ kWh · \\d+ SEK · jan ${new Date().getFullYear() - 1} \\d+ kWh$`));
+  // A recorder that started last November: last year named by its months,
+  // and no "on last year" against a whole year.
+  const kept = await ev(() => window.card._energyMonths);
+  const partial = await ev(() => {
+    const y = new Date().getFullYear();
+    const kwh = { [`${y - 1}-10`]: 800, [`${y - 1}-11`]: 2700 };
+    for (let i = 0; i <= new Date().getMonth(); i++) kwh[`${y}-${i}`] = 1500;
+    window.card._energyMonths = { kwh, cost: null, unit: '' };
+    window.card._energySig = null;
+    window.card._energyRefresh();
+    return window.card.shadowRoot.querySelector('[data-tile="days"] .efacts').textContent;
+  });
+  console.log('partial:', partial);
+  assert.ok(partial.includes(`${new Date().getFullYear() - 1} (nov–dec) 3500 kWh`), 'last year by its months');
+  assert.ok(!/by now/.test(partial), 'nothing to set this year against');
+  await ev((k) => { window.card._energyMonths = k; }, kept);
+  await ev(() => window.card.shadowRoot.querySelector('[data-erange="years"]').click());
+  await page.waitForTimeout(800);
+  const years = await histSlots();
+  assert.equal(years.slots, new Date().getFullYear() - 2023 + 1, 'from 2023, when the recorder started');
+  assert.match(await ev(() => window.card.shadowRoot.querySelector('[data-tile="days"] .efacts').textContent), /since 2023 [\d.]+ MWh/);
+  assert.equal(await ev(() => localStorage.getItem('mosaic.erange')), 'years');
+  assert.equal(await ev(() => { window.card._erange = null; return window.card._energyRange(); }), 'years', 'read back as a new card would');
+  await ev(() => window.card.shadowRoot.querySelector('[data-erange="days"]').click());
+  await page.waitForTimeout(300);
   const tree = await ev(() => [...window.card.shadowRoot.querySelectorAll('[data-tile="devices"] .erow')].map((r) => `${r.classList.contains('child') ? '  ' : ''}${r.querySelector('.ename').textContent}`));
   assert.ok(tree.includes('  Sofa lamp'), 'the lamp sits inside the TV plug');
   // Hover a bar: the tooltip says which hour and how much.

@@ -6,7 +6,7 @@
 // and the long-term statistics it keeps for them, so it agrees with that
 // dashboard. Mixed into the card like the calendar.
 
-import { batteryLevel, batteryWatts, cheapest, counterInput, deviceTree, energyCheck, energyNow, energySources, kwhText, meterPower, ownEnergy, priceSeries, repointDevice, statHours, statTotal, swapDevice, wattsText, withDevice } from './power.js';
+import { batteryLevel, batteryWatts, bigKwhText, byMonth, cheapest, counterInput, deviceTree, energyCheck, energyNow, energySources, kwhText, meterPower, ownEnergy, priceSeries, repointDevice, statHours, statTotal, swapDevice, wattsText, withDevice } from './power.js';
 import { mdiBattery, mdiBatteryCharging, mdiWeatherSunny } from '@mdi/js';
 import { areaOf, nameOf } from './model.js';
 import { gaugeSvg } from './gauge.js';
@@ -17,6 +17,10 @@ const num = (v) => (v === null || v === undefined || v === '' || isNaN(Number(v)
 const p2 = (n) => String(n).padStart(2, '0');
 const hhmm = (d) => `${p2(d.getHours())}:${p2(d.getMinutes())}`;
 const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const RANGES = ['days', 'months', 'years'];
+// The long history is asked for again at most hourly: a month barely moves.
+const LONG_EVERY = 3600e3;
 const STATS_EVERY = 5 * 60e3;
 // The sun's and the battery's power under the now dial, an icon each (named
 // for a screen reader) to keep them to a line on a phone.
@@ -415,10 +419,66 @@ export const energyMethods = {
     return tile('hours', 'w4 h2', 'hour by hour', `${legend}${bars(f.hours.map((v, i) => (i <= h ? v : 0)), { ghost: f.yHours, now: h, tips, labels: [[0, '00'], [6, '06'], [12, '12'], [18, '18']] })}`);
   },
 
+  // The history tile: the last 30 days, this year by month (last year's
+  // behind), or every year the recorder has. Each screen keeps its choice.
+  _energyRange() {
+    if (!this._erange) {
+      try {
+        this._erange = localStorage.getItem('mosaic.erange');
+      } catch (e) {
+        /* a private window: days */
+      }
+      if (!RANGES.includes(this._erange)) this._erange = 'days';
+    }
+    return this._erange;
+  },
+
+  _setEnergyRange(range) {
+    if (!RANGES.includes(range)) return;
+    this._erange = range;
+    try {
+      localStorage.setItem('mosaic.erange', range);
+    } catch (e) {
+      /* fine: it just won't be remembered */
+    }
+    if (range !== 'days') this._energyLongStats();
+    this._energyRefresh();
+  },
+
+  // Every month the recorder has of the grid's use and cost, from 2000 on
+  // (long-term statistics are kept for good).
+  async _energyLongStats(force = false) {
+    const src = energySources(this._energyPrefs);
+    if (!src.grid.length || this._energyLongBusy) return;
+    if (!force && this._energyLongAt && Date.now() - this._energyLongAt < LONG_EVERY) return;
+    const from = src.grid.map((g) => g.from);
+    const costs = src.grid.map((g) => g.cost).filter(Boolean);
+    this._energyLongBusy = true;
+    try {
+      const rows = await this._hass.callWS({ type: 'recorder/statistics_during_period', start_time: new Date(2000, 0, 1).toISOString(), statistic_ids: [...from, ...costs], period: 'month', types: ['change'], units: { energy: 'kWh' } }).catch(() => null);
+      const have = costs.filter((id) => rows && rows[id] && rows[id].length);
+      this._energyMonths = rows ? { kwh: byMonth(rows, from), cost: have.length ? byMonth(rows, have) : null, unit: have.length && this._hass.states[have[0]] ? this._hass.states[have[0]].attributes.unit_of_measurement || '' : '' } : { kwh: {}, cost: null, unit: '' };
+      this._energyLongAt = Date.now();
+    } finally {
+      this._energyLongBusy = false;
+    }
+    if (this._tab === 'energy') this._energyRefresh();
+  },
+
   _etDays() {
+    const src = energySources(this._energyPrefs);
+    if (!src.grid.length || !this._energyDays) return '';
+    const range = this._energyRange();
+    if (range !== 'days' && (!this._energyLongAt || Date.now() - this._energyLongAt > LONG_EVERY)) this._energyLongStats();
+    const body = range === 'months' ? this._etMonthsBody() : range === 'years' ? this._etYearsBody() : this._etDaysBody();
+    if (!body) return '';
+    const chips = `<div class="erange" role="group" aria-label="how far back">${RANGES.map((r) => `<button data-erange="${r}" aria-pressed="${r === range}">${r}</button>`).join('')}</div>`;
+    return `<section class="etile w4 h2" data-tile="days"><div class="ehead"><h3>${esc(body.title)}</h3>${chips}</div>${body.html}</section>`;
+  },
+
+  _etDaysBody() {
     const d = this._energyDays;
     const src = energySources(this._energyPrefs);
-    if (!d || !src.grid.length) return '';
     const from = src.grid.map((g) => g.from);
     const costs = src.grid.map((g) => g.cost).filter((id) => id && d[id]);
     const by = new Map();
@@ -426,14 +486,71 @@ export const energyMethods = {
     add(from, 'kwh');
     add(costs, 'cost');
     const days = [...by.values()].sort((a, b) => a.t - b.t);
-    if (days.length < 2) return '';
+    if (days.length < 2) return null;
     const unit = costs.length && this._hass.states[costs[0]] ? this._hass.states[costs[0]].attributes.unit_of_measurement || '' : '';
     const week = days.slice(-7);
     const sum = (list, k) => list.reduce((t, x) => t + x[k], 0);
     const tips = days.map((x) => { const dt = new Date(x.t); return `${DAYS[dt.getDay()]} ${dt.getDate()}/${dt.getMonth() + 1} · ${kwhText(x.kwh)}${costs.length ? ` · ${x.cost.toFixed(2)} ${unit}` : ''}`; });
     const labels = days.map((x, i) => [i, new Date(x.t)]).filter(([, dt]) => dt.getDay() === 1).map(([i, dt]) => [i, `${dt.getDate()}/${dt.getMonth() + 1}`]);
     const facts = `<div class="efacts"><span>7 days <b>${esc(kwhText(sum(week, 'kwh')))}</b>${costs.length ? ` ${esc(sum(week, 'cost').toFixed(0))} ${esc(unit)}` : ''}</span><span>${days.length} days <b>${esc(kwhText(sum(days, 'kwh')))}</b>${costs.length ? ` ${esc(sum(days, 'cost').toFixed(0))} ${esc(unit)}` : ''}</span></div>`;
-    return tile('days', 'w4 h2', `the last ${days.length} days`, `${facts}${bars(days.map((x) => x.kwh), { now: days.length - 1, tips, labels })}`);
+    return { title: `the last ${days.length} days`, html: `${facts}${bars(days.map((x) => x.kwh), { now: days.length - 1, tips, labels })}` };
+  },
+
+  // This year's months, last year's behind as outlines, and how this year
+  // stands against last year by the same day.
+  _etMonthsBody() {
+    const m = this._energyMonths;
+    if (!m) return { title: 'by month', html: '<div class="esub">reading…</div>' };
+    const now = new Date();
+    const y = now.getFullYear();
+    const at = now.getMonth();
+    const get = (set, yr, mo) => (set && set[`${yr}-${mo}`]) || 0;
+    const values = MONTHS.map((_, i) => (i <= at ? get(m.kwh, y, i) : 0));
+    const last = MONTHS.map((_, i) => get(m.kwh, y - 1, i));
+    const hasLast = last.some((v) => v > 0);
+    const money = (v) => (m.cost ? ` · ${v.toFixed(0)} ${m.unit}` : '');
+    const tips = MONTHS.map((name, i) => `${name} ${y} · ${i <= at ? kwhText(values[i]) : '–'}${i <= at ? money(get(m.cost, y, i)) : ''}${hasLast ? ` · ${name} ${y - 1} ${kwhText(last[i])}` : ''}`);
+    const sum = (list) => list.reduce((t, v) => t + v, 0);
+    const thisYear = sum(values);
+    // Last year up to the same day: its whole months before this one, and as
+    // much of this month as has gone.
+    const days = new Date(y, at + 1, 0).getDate();
+    const lastByNow = sum(last.slice(0, at)) + last[at] * ((now.getDate() - 1 + now.getHours() / 24) / days);
+    // Only like for like: a recorder that started last autumn has no last
+    // January to set this one against.
+    const covered = last.slice(0, at + 1).every((v) => v > 0);
+    const vs = covered && lastByNow > 1 ? Math.round(((thisYear - lastByNow) / lastByNow) * 100) : null;
+    const lastMonths = last.map((v, i) => (v > 0 ? i : -1)).filter((i) => i >= 0);
+    const lastName = lastMonths.length === 12 ? String(y - 1) : `${y - 1} (${MONTHS[lastMonths[0]]}${lastMonths.length > 1 ? `–${MONTHS[lastMonths[lastMonths.length - 1]]}` : ''})`;
+    const facts = `<div class="efacts"><span>${y} <b>${esc(bigKwhText(thisYear))}</b>${m.cost ? ` ${esc(sum(MONTHS.map((_, i) => get(m.cost, y, i))).toFixed(0))} ${esc(m.unit)}` : ''}</span>${hasLast ? `<span>${esc(lastName)} <b>${esc(bigKwhText(sum(last)))}</b></span>` : ''}${vs === null ? '' : vs === 0 ? `<span class="etrend">the same as ${y - 1} by now</span>` : `<span class="etrend ${vs > 0 ? 'up' : 'down'}">${vs > 0 ? '▲' : '▼'} ${Math.abs(vs)}% on ${y - 1} by now</span>`}</div>`;
+    const legend = hasLast ? `<div class="elegend"><span><i class="lk solid"></i>${y}</span><span><i class="lk ghost"></i>${y - 1}</span></div>` : '';
+    return { title: `${y} by month`, html: `${facts}${legend}${bars(values, { ghost: hasLast ? last : null, now: at, tips, labels: [[0, 'jan'], [3, 'apr'], [6, 'jul'], [9, 'oct']] })}` };
+  },
+
+  // Every year the recorder has, this one so far.
+  _etYearsBody() {
+    const m = this._energyMonths;
+    if (!m) return { title: 'by year', html: '<div class="esub">reading…</div>' };
+    const kwh = new Map();
+    const cost = new Map();
+    for (const [k, v] of Object.entries(m.kwh)) kwh.set(Number(k.split('-')[0]), (kwh.get(Number(k.split('-')[0])) || 0) + v);
+    for (const [k, v] of Object.entries(m.cost || {})) cost.set(Number(k.split('-')[0]), (cost.get(Number(k.split('-')[0])) || 0) + v);
+    const now = new Date().getFullYear();
+    const firstSeen = [...kwh.keys()].filter((yr) => kwh.get(yr) > 0.5).sort((a, b) => a - b)[0];
+    if (!firstSeen) return { title: 'by year', html: '<div class="esub">no history yet</div>' };
+    const years = [];
+    for (let yr = firstSeen; yr <= now; yr++) years.push(yr);
+    const values = years.map((yr) => kwh.get(yr) || 0);
+    // The first year from the month the recorder started.
+    const startMonth = Math.min(...Object.keys(m.kwh).filter((k) => k.startsWith(`${firstSeen}-`) && m.kwh[k] > 0.5).map((k) => Number(k.split('-')[1])));
+    const tips = years.map((yr, i) => `${yr}${yr === now ? ' so far' : yr === firstSeen && startMonth > 0 ? ` from ${MONTHS[startMonth]}` : ''} · ${bigKwhText(values[i])}${m.cost ? ` · ${(cost.get(yr) || 0).toFixed(0)} ${m.unit}` : ''}`);
+    const step = years.length > 8 ? 2 : 1;
+    const labels = years.map((yr, i) => [i, String(yr)]).filter(([i]) => (years.length - 1 - i) % step === 0);
+    // The first year is likely part of one (the recorder started in it).
+    const whole = years.slice(1, -1).map((yr) => kwh.get(yr) || 0);
+    const total = values.reduce((t, v) => t + v, 0);
+    const facts = `<div class="efacts"><span>since ${firstSeen} <b>${esc(bigKwhText(total))}</b>${m.cost ? ` ${esc([...cost.values()].reduce((t, v) => t + v, 0).toFixed(0))} ${esc(m.unit)}` : ''}</span>${whole.length ? `<span>a whole year <b>${esc(bigKwhText(whole.reduce((t, v) => t + v, 0) / whole.length))}</b></span>` : ''}</div>`;
+    return { title: 'by year', html: `${facts}${bars(values, { now: years.length - 1, tips, labels })}` };
   },
 
   _etRooms() {
@@ -718,6 +835,8 @@ export const energyMethods = {
   },
 
   _energyClick(e) {
+    const range = e.target.closest('[data-erange]');
+    if (range) return this._setEnergyRange(range.dataset.erange);
     const room = e.target.closest('[data-enroom]');
     if (room) return this._openApp({ kind: 'room', area: room.dataset.enroom, pivot: 'power' });
     if (e.target.closest('[data-unplaced]')) return this._openUnplaced();

@@ -54,7 +54,7 @@ import { heatPlanMethods } from './heatplan.js';
 import { arrange, pageSettingsMethods } from './pagesettings.js';
 import { tabSettingsMethods } from './tabsettings.js';
 
-const VERSION = '0.7.1-beta.30';
+const VERSION = '0.7.1-beta.31';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const ON = ['on', 'open', 'opening', 'unlocked', 'playing', 'home', 'heat', 'cool', 'heat_cool', 'auto', 'cleaning'];

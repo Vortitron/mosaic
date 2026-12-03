@@ -732,6 +732,12 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .esplit { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; opacity: .9; flex: 0 0 auto; }
 .esplit b, .efacts b { font-weight: 600; }
 .esplit .eicon { width: 14px; height: 14px; fill: currentColor; vertical-align: -2px; margin-right: 3px; }
+/* A tile's heading with a choice beside it (the history's range). */
+.ehead { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: 0 0 auto; }
+.erange { display: flex; gap: 2px; }
+.erange button { font: inherit; font-size: 12px; color: inherit; background: none; border: 0; padding: 2px 6px; opacity: .7; cursor: pointer; text-transform: lowercase; }
+.erange button[aria-pressed="true"] { opacity: 1; font-weight: 600; box-shadow: inset 0 -2px 0 currentColor; }
+.erange button:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
 .efacts { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; opacity: .92; margin: 2px 0 4px; flex: 0 0 auto; }
 .ebig { font-size: 40px; font-weight: 200; line-height: 1.05; font-variant-numeric: tabular-nums; display: flex; align-items: baseline; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
 .ebig small { font-size: 15px; font-weight: 400; opacity: .85; }

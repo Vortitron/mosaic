@@ -182,23 +182,28 @@ if (!/\/$|\.html$/.test(location.pathname)) history.replaceState(null, '', `${lo
   // days and costs agree (the embed's own makes a day as big as an hour).
   // Each day is a little up or down on it, the same each visit.
   const HOUSE = [0.6, 0.5, 0.5, 0.5, 0.6, 0.8, 1.4, 2.1, 1.6, 1.0, 0.9, 0.9, 1.1, 0.9, 0.8, 0.9, 1.2, 2.4, 2.6, 2.0, 1.5, 1.1, 0.9, 0.7];
-  const SUN = (h) => Math.max(0, 1.6 * Math.sin(((h - 7) / 10) * Math.PI));
+  // Seasons, for the months and years: the house uses more in winter, the
+  // sun gives more in summer (t is a time in the hour).
+  const monthOf = (t) => (t === undefined ? 11 : new Date(t).getMonth());
+  const WINTER = (t) => 1 + 0.45 * Math.cos((monthOf(t) / 12) * 2 * Math.PI);
+  const SUMMER = (t) => 1 + 2.2 * Math.max(0, -Math.cos((monthOf(t) / 12) * 2 * Math.PI));
+  const SUN = (h, t) => Math.max(0, 1.6 * Math.sin(((h - 7) / 10) * Math.PI)) * SUMMER(t);
   const BAT_IN = (h) => (h >= 10 && h <= 14 ? 0.5 : 0);
   const BAT_OUT = (h) => (h >= 17 && h <= 21 ? 0.6 : 0);
   // The grid gives what the sun and the battery don't; the sun's extra goes back.
-  const NET = (h) => HOUSE[h] + BAT_IN(h) - SUN(h) - BAT_OUT(h);
+  const NET = (h, t) => HOUSE[h] * WINTER(t) + BAT_IN(h) - SUN(h, t) - BAT_OUT(h);
   const KWH = {
-    'sensor.grid_import_energy': (h) => Math.max(0.1, NET(h)),
-    'sensor.grid_export_energy': (h) => Math.max(0, -NET(h)),
+    'sensor.grid_import_energy': (h, t) => Math.max(0.1, NET(h, t)),
+    'sensor.grid_export_energy': (h, t) => Math.max(0, -NET(h, t)),
     'sensor.solar_energy': SUN,
     'sensor.battery_in': BAT_IN,
     'sensor.battery_out': BAT_OUT,
-    'sensor.heat_pump_energy': (h) => 0.35 * HOUSE[h],
+    'sensor.heat_pump_energy': (h, t) => 0.35 * HOUSE[h] * WINTER(t),
     'sensor.desk_plug_energy': (h) => (h >= 8 && h < 17 ? 0.08 : 0.005),
     'sensor.tv_plug_energy': (h) => (h >= 18 && h < 23 ? 0.06 : 0.004),
     'sensor.kettle_energy': (h) => ([7, 8, 13, 17].includes(h) ? 0.15 : 0),
   };
-  KWH['sensor.grid_import_energy_cost'] = (h) => KWH['sensor.grid_import_energy'](h) * (0.4 + spot[h].value);
+  KWH['sensor.grid_import_energy_cost'] = (h, t) => KWH['sensor.grid_import_energy'](h, t) * (0.4 + spot[h].value);
   const POWER = { 'sensor.solar_power': ['sensor.solar_energy', 1000], 'sensor.grid_power': ['sensor.grid_import_energy', 1], 'sensor.heat_pump_power': ['sensor.heat_pump_energy', 1], 'sensor.desk_plug_power': ['sensor.desk_plug_energy', 1000], 'sensor.tv_plug_power': ['sensor.tv_plug_energy', 1000], 'sensor.kettle_power': ['sensor.kettle_energy', 1000] };
   const dayFactor = (t) => {
     const d = Math.floor((t - new Date(t).getTimezoneOffset() * 60e3) / 864e5);
@@ -219,7 +224,7 @@ if (!/\/$|\.html$/.test(location.pathname)) history.replaceState(null, '', `${lo
     let v = 0;
     for (let a = t; a < Math.min(u, Date.now()); ) {
       const b = Math.min(new Date(a).setMinutes(60, 0, 0), u, Date.now());
-      v += fn(hourOf(a)) * dayFactor(a) * ((b - a) / 36e5);
+      v += fn(hourOf(a), a) * dayFactor(a) * ((b - a) / 36e5);
       a = b;
     }
     return Math.round(v * 1000) / 1000;
@@ -228,6 +233,8 @@ if (!/\/$|\.html$/.test(location.pathname)) history.replaceState(null, '', `${lo
     const out = {};
     let t0 = new Date(from).getTime();
     if (!STEP[period]) t0 = new Date(new Date(t0).setHours(0, 0, 0, 0)).getTime();
+    // This made-up house's recorder started in March 2023.
+    t0 = Math.max(t0, new Date(2023, 2, 1).getTime());
     const end = Math.min(to ? new Date(to).getTime() : Date.now(), Date.now());
     for (const id of ids) {
       const rows = [];
@@ -240,7 +247,7 @@ if (!/\/$|\.html$/.test(location.pathname)) history.replaceState(null, '', `${lo
           rows.push({ start: t, end: u, change, sum: Math.round(sum * 1000) / 1000, state: Math.round(sum * 1000) / 1000 });
         } else if (POWER[id]) {
           const [eid, k] = POWER[id];
-          const mean = Math.round(KWH[eid](hourOf(t)) * dayFactor(t) * k * 100) / 100;
+          const mean = Math.round(KWH[eid](hourOf(t), t) * dayFactor(t) * k * 100) / 100;
           rows.push({ start: t, end: u, mean, min: mean * 0.6, max: mean * 1.5 });
         } else {
           const st = hass.states[id];

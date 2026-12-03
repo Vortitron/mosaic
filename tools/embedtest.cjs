@@ -50,6 +50,13 @@ const BASE = process.env.URL || 'http://127.0.0.1:18766/tools/embed/';
   assert.match(await tileText('sun'), /kWh made .*self-sufficient today/);
   assert.match(await tileText('battery'), /^battery 64 % .*charging 600 W/);
   await page.screenshot({ path: `${OUT}/embed-energy.png` });
+  // The history by month: this year's months, last year's behind.
+  await ev(() => window.card.shadowRoot.querySelector('[data-erange="months"]').click());
+  await page.waitForTimeout(1500);
+  assert.equal(await ev(() => window.card.shadowRoot.querySelectorAll('[data-tile="days"] .eghost').length), 12);
+  await ev(() => window.card.shadowRoot.querySelector('[data-tile="days"]').scrollIntoView({ block: 'center' }));
+  await page.screenshot({ path: `${OUT}/embed-months.png` });
+  await ev(() => window.card.shadowRoot.querySelector('[data-erange="days"]').click());
 
   // A room's lamp, from its app.
   await ev(() => window.card._openApp({ kind: 'room', area: 'living_room' }));

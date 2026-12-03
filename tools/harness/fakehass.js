@@ -251,6 +251,20 @@ export function makeFakeHass(onUpdate, { agent = 'anthropic', solar = false } = 
       }
       const base = id.endsWith('_cost') ? perHour['sensor.grid_import_energy'] : perHour[id];
       if (base === undefined) continue;
+      // Months since March 2023 (when this house's recorder started), more in
+      // winter, this month so far.
+      if (msg.period === 'month') {
+        const daily = (Array.isArray(base) ? base.reduce((a, b) => a + b, 0) : base * 24) * (id.endsWith('_cost') ? 2.1 : 1);
+        out[id] = [];
+        for (let t = new Date(Math.max(from, new Date(2023, 2, 1).getTime())); t < new Date(); t = new Date(t.getFullYear(), t.getMonth() + 1, 1)) {
+          const start = new Date(t.getFullYear(), t.getMonth(), 1);
+          const end = new Date(t.getFullYear(), t.getMonth() + 1, 1);
+          const days = Math.min(end, new Date()) - start;
+          const season = 1 + 0.45 * Math.cos((start.getMonth() / 12) * 2 * Math.PI) - 0.04 * (start.getFullYear() - 2023);
+          out[id].push({ start: start.getTime(), end: end.getTime(), change: Math.round(daily * (days / 864e5) * season * 1000) / 1000 });
+        }
+        continue;
+      }
       if (msg.period === 'day') {
         out[id] = Array.from({ length: 30 }, (_, k) => {
           const d = -29 + k;
