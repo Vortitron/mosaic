@@ -54,7 +54,7 @@ import { heatPlanMethods } from './heatplan.js';
 import { arrange, pageSettingsMethods } from './pagesettings.js';
 import { tabSettingsMethods } from './tabsettings.js';
 
-const VERSION = '0.7.1-beta.28';
+const VERSION = '0.7.1-beta.29';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const ON = ['on', 'open', 'opening', 'unlocked', 'playing', 'home', 'heat', 'cool', 'heat_cool', 'auto', 'cleaning'];
@@ -2046,6 +2046,15 @@ class MosaicStrategy extends HTMLElement {
   // The same settings for a whole Mosaic dashboard ("Edit dashboard").
   static async getConfigElement() {
     return document.createElement('mosaic-start-editor');
+  }
+
+  // Home Assistant 2026.12 makes a strategy's dashboard again whenever the
+  // areas, devices or entities change, unless the strategy says not to.
+  // Mosaic's comes from its options alone (the card reads the registries
+  // itself, live), and making it again throws the card away: a room, a
+  // settings page or an integration being added, gone mid-way.
+  static shouldRegenerate() {
+    return false;
   }
 
   // strategy: { type: custom:mosaic, accent: ..., ... } -> one Start screen.

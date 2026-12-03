@@ -53,6 +53,7 @@ A live-tile Start screen for Home Assistant, after Windows Phone 10.
 - **No setup:** with no config, Mosaic lays your home out from its floors and areas.
 - **Customise it like a phone:** hold a tile and Start comes loose. Drag tiles to move them (drag to the top or bottom edge and Start scrolls), tap ↘ to resize, ✕ to unpin, type over a group's name to rename it, *+ group* for a new one, then *done*. Hold anything in the list to *pin to start*. *automatic* goes back to the layout Mosaic picks. Changes are saved into the dashboard, so only admins can make them.
 
+<!-- ha-marketplace:exclude-start -->
 ## Install
 
 **Home Assistant 2026.11 and later:** open Settings → Marketplace, search for **Mosaic** and install it.
@@ -65,7 +66,9 @@ Either way the card's resource is registered for you.
 
 **By hand:** download `mosaic.js` from the [latest release](https://github.com/Vortitron/mosaic/releases/latest) into `/config/www/mosaic/`, and add `/local/mosaic/mosaic.js` as a JavaScript module resource (Settings → Dashboards → ⋮ → Resources).
 
-### Make a Mosaic dashboard
+<!-- ha-marketplace:exclude-end -->
+
+## Make a Mosaic dashboard
 
 Settings → Dashboards → *Add dashboard* → *New dashboard from scratch*. Open it, choose ⋮ → *Raw configuration editor*, and replace everything with:
 
@@ -207,6 +210,7 @@ Mosaic makes no requests outside your Home Assistant. Its typeface (Selawik) is 
 
 Mosaic is not affiliated with Microsoft. Windows Phone and Cortana are Microsoft trademarks.
 
+<!-- ha-marketplace:exclude-start -->
 ## Developing
 
 ```sh
@@ -217,3 +221,4 @@ python3 -m http.server 18766   # then open /tools/harness/ (fake home; ?theme=li
 ```
 
 `tools/hatest.cjs`, `tools/listtest.cjs` and `tools/haedittest.cjs` drive a real Home Assistant with Playwright (login, room toggle, Assist, the device list, saving a customised Start). `tools/edittest.cjs` runs the customising against the harness, `tools/touchtest.cjs` the phone gestures (pinch, drag, back, swipe) with real touch events, `tools/camtest.cjs` the cameras and energy views and a camera's still fading in without moving the page, `tools/clocktest.cjs` the clock (its options, countdowns, a timer running out, the day's prices and forecast round the face, full screen, a phone) at a fixed time, `tools/heatplantest.cjs` a room's heating (the gauge's name and dialog, the back button, the address kept over a reload, the day's plan folded, made, dragged, the room learnt from its history and where it is likely to be, its prices and its cog, kept open over a redraw), `tools/pagesettingstest.cjs` a room's settings mode (ids copied, a row dragged and hidden, held to turn it on), `tools/tabsettingstest.cjs` the tabs' settings mode (energy's tiles with their ids, one hidden and one dragged, held to turn it on; a calendar hidden; the clock's choices; Start's tiles by id, one changed), `tools/energytest.cjs` the energy tiles, the check (a swap and an add) and giving something a room, and `tools/editortest.cjs` opens the settings in a real Home Assistant. `tools/readme-shots.cjs` remakes these screenshots from the harness, and `tools/readme-settings-shot.cjs` the settings one from a real Home Assistant (the harness has no device registry). The local Home Assistant serves its own copy of the card (`config/www/mosaic/mosaic.js`): copy `dist/mosaic.js` there before running the tests against it, or they test an old build. `tools/voicetest.cjs` speaks to a real pipeline through Chromium's fake microphone; it needs a speech-to-text engine that takes mono audio (Home Assistant's demo one only takes stereo, which Assist never sends).
+<!-- ha-marketplace:exclude-end -->
